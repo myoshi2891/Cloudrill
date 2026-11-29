@@ -72,6 +72,21 @@ def test_sign_preserves_manifest_bytes(pack):
     assert (pack / "manifest.json").read_bytes() == before
 
 
+@pytest.mark.parametrize("key_args", [["--test-key", "test-2026"], ["--key-env", "PACK_TEST_SEED"]])
+def test_cli_signs_unsigned_pack(unsigned, tmp_path, monkeypatch, key_args):
+    # Arrange: 署名のないパック(既存の manifest.sig に頼らない)
+    target = tmp_path / "pack"
+    shutil.copytree(unsigned, target)
+    assert not (target / "manifest.sig").exists()
+    monkeypatch.setenv("PACK_TEST_SEED", base64.b64encode(signing_key("test-2026").private_bytes_raw()).decode())
+    # Act
+    code = main(["--manifest", str(target / "manifest.json"), "--key-id", "test-2026", *key_args])
+    # Assert: CLI が作った署名で検証が通る
+    assert code == 0
+    assert (target / "manifest.sig").is_file()
+    assert verify(target)["keyID"] == "test-2026"
+
+
 def test_key_id_mismatch_exits_2(pack):
     before = (pack / "manifest.sig").read_bytes()
     assert main(["--manifest", str(pack / "manifest.json"), "--key-id", "wrong", "--test-key", "test-2026"]) == 2
