@@ -46,6 +46,7 @@
 ## 3. 既存のテストで覆われていない点
 
 - **FT-01-01**: `restoresLastExam` は `ActiveExamContext` の状態だけを確認している。前回の試験のホームが画面に出ることは確認していない。
+- **FT-01-13**: `resumeBanner` と `homeEntryPointsReplaceExamPath` は `resumeExam()` を直接呼び、経路が解答画面になることだけを確認している。再開のバナーが表示されることと、バナーのタップで `resumeExam()` が呼ばれることは確認していない。
 - **FT-01-18**: 起動中・起動失敗の表示は `AppRootView`(View)の中にあり、ViewModel のテストでは確認できない。UI テストの `StartupTests.testInvalidLaunchArgumentsShowFailure` が失敗の表示を確認している(E2E-04-05)。読み込み中の表示は自動テストが見当たらない。
 - 起動時に選択の保存が失敗した場合の表示(`StartupPersistenceFailed` の記録)は、対応するテストをテスト名からは特定できなかった。
 
