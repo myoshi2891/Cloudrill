@@ -70,6 +70,17 @@ def test_only_option(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     assert main(["--root", str(root), "--only", "ci-01,CI-02"]) == 0
 
 
+def test_only_option_runs_selected_rules(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Arrange: CI-02 の違反だけを持つコンテンツ
+    root = materialize("CI-02-case-mismatch", tmp_path)
+    # Act
+    code = main(["--root", str(root), "--only", "CI-02,CI-03", "--format", "json"])
+    # Assert: 選んだルールは実行され、違反を報告する
+    rules = {issue["rule"] for issue in json.loads(capsys.readouterr().out)}
+    assert code == 1
+    assert rules == {"CI-02"}
+
+
 def test_unknown_rule_in_only_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--only", "CI-99"])

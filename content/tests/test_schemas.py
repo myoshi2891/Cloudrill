@@ -389,6 +389,14 @@ def test_catalog_schema_accepts_null_versions_unless_available(status: str) -> N
     assert _errors("catalog", {**CATALOG, "exams": [entry]}) == []
 
 
+@pytest.mark.parametrize("status", ["available", "comingSoon"])
+@pytest.mark.parametrize("field", ["latestPackVersion", "minAppVersion"])
+def test_catalog_schema_requires_version_keys(field: str, status: str) -> None:
+    # 版は null を許す場合もキー自体は必須(Swift の CatalogTests.missingVersionKeyFails と同じ)
+    entry = {k: v for k, v in CATALOG["exams"][0].items() if k != field}
+    assert _errors("catalog", {**CATALOG, "exams": [{**entry, "status": status}]})
+
+
 def test_catalog_schema_rejects_unknown_status() -> None:
     entry = {**CATALOG["exams"][0], "status": "beta"}
     assert _errors("catalog", {**CATALOG, "exams": [entry]})
