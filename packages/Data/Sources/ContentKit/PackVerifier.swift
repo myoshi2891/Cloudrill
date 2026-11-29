@@ -39,8 +39,10 @@ public struct PackVerifier: Sendable {
         where (try? directory.appending(path: name).resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
             throw .unsafePath(name)
         }
-        guard let raw = try? Data(contentsOf: directory.appending(path: "manifest.json")) else { throw .manifestMissing }
-        guard let encoded = try? Data(contentsOf: directory.appending(path: "manifest.sig")) else { throw .signatureMissing }
+        // 確認と読み込みのあいだにシンボリックリンクへ差し替えられても、リンク先を読まない(O_NOFOLLOW の記述子から読む)。
+        let reader = FileManagerReader()
+        guard let raw = try? reader.read(directory.appending(path: "manifest.json")) else { throw .manifestMissing }
+        guard let encoded = try? reader.read(directory.appending(path: "manifest.sig")) else { throw .signatureMissing }
         guard let signature = Data(base64Encoded: encoded), signature.count == 64,
               signature.base64EncodedData() == encoded else { throw .signatureInvalid }
         let verifiedIDs = Set(keyRing.keys.filter { $0.value.isValidSignature(signature, for: raw) }.keys)
