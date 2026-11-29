@@ -30,7 +30,7 @@ def resolve_to(monkeypatch, *addresses: str) -> None:
 
 @pytest.mark.parametrize("address", [
     "127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.0.1", "100.64.0.1", "169.254.169.254", "0.0.0.0",
-    "224.0.1.1", "240.0.0.1", "255.255.255.255", "::", "::1", "fe80::1", "fe80::1%en0", "fc00::1", "fec0::1",
+    "224.0.1.1", "240.0.0.1", "192.0.0.8", "192.0.0.170", "255.255.255.255", "::", "::1", "fe80::1", "fe80::1%en0", "fc00::1", "fec0::1",
     "ff0e::1", "::ffff:127.0.0.1", "64:ff9b::a00:1", "2002:a00:1::", "2001:db8::1",
 ])
 def test_non_public_is_rejected_before_sending(monkeypatch, address):
@@ -46,7 +46,9 @@ def test_non_public_is_rejected_before_sending(monkeypatch, address):
     assert sent == []
 
 
-@pytest.mark.parametrize("address", [PUBLIC, PUBLIC6, "::ffff:8.8.8.8", "64:ff9b::808:808"])
+@pytest.mark.parametrize("address", [
+    PUBLIC, PUBLIC6, "::ffff:8.8.8.8", "64:ff9b::808:808", "192.0.0.9", "192.0.0.10",
+])
 def test_public_addresses(address):
     assert is_public(address)
 

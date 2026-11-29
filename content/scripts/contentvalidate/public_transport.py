@@ -8,6 +8,10 @@ import socket
 import httpx
 
 _NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+# IANA の特別用途の範囲。グローバルなのは 192.0.0.9 と 192.0.0.10 だけだが、
+# 古い CPython(3.12.4 より前)は 192.0.0.8 などを is_global と判定するので、版に依らず明示する
+_IETF_PROTOCOL = ipaddress.IPv4Network("192.0.0.0/24")
+_IETF_PROTOCOL_GLOBAL = frozenset({ipaddress.IPv4Address("192.0.0.9"), ipaddress.IPv4Address("192.0.0.10")})
 
 
 class NonPublicAddressError(httpx.RequestError):
@@ -31,6 +35,8 @@ def is_public(address: str) -> bool:
             return is_public(str(embedded))
         if ip.is_site_local:
             return False
+    elif ip in _IETF_PROTOCOL and ip not in _IETF_PROTOCOL_GLOBAL:
+        return False
     return ip.is_global and not (ip.is_multicast or ip.is_reserved)
 
 
