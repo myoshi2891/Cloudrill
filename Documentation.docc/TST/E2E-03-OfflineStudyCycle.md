@@ -29,9 +29,9 @@
 |---|---|---|---|---|---|---|
 | E2E-03-01 | 全機能を順に開く(AC-04 の自動での確認ではない) | `-network offline` で起動し、模試・練習・カード・ドキュメントを順に開く | すべて開けて、操作できる。ただし `-network offline` は通信を止めていないので、オフラインでの動作は確認できない。AC-04 は、起動時の構成で通信を止めるまで自動のテストでは確認できないものとし、手動の E2E-03-13 で確認する | 自動(UI): `OfflineUITests.testAllFeaturesOffline` | 現在 | 未実施 |
 | E2E-03-02 | ホームの空の状態 | 学習履歴がない状態で起動する | 空の状態の表示と、学習への導線が出る。導線から各機能へ進める | 自動(UI): `StartupTests.testHomeShowsEmptyStateAndLearningNavigation` | 現在 | 未実施 |
-| E2E-03-03 | 練習の流れ | 練習の条件を選んで開始し、解答して解説を確認し、最後まで進む | 解答のたびに解説(問題文と選択肢 a の根拠)が出る。最後に結果(正解数 / 10 問)が出る。解答ごとの正誤の表示は、このテストでは確認していない | 自動(UI): `StartupTests.testPracticeFeedbackAndResultOffline` | 現在 | 未実施 |
+| E2E-03-03 | 練習の流れ | 練習の条件を選んで開始し、解答して解説を確認し、最後まで進む | 解答のたびに解説(問題文と選択肢 a の根拠)が出る。解答ごとに、解説の画面の正誤(`explanation-result`)が「正解」または「不正解」と表示される。最後に結果(正解数 / 10 問)が出る | 自動(UI): `StartupTests.testPracticeFeedbackAndResultOffline` | 現在 | 未実施 |
 | E2E-03-04 | カードの流れ | デッキを選び、カードをめくって評価し、その日の分を終える | めくると評価のボタンが出る。終えると完了の画面が出る | 自動(UI): `StartupTests.testFlashcardDeckStudyAndFinishOffline` | 現在 | 未実施 |
-| E2E-03-05 | ドキュメントの流れ | 学ぶタブから目次を開き、サブ項目のドキュメントを開く | 目次がドメインごとに並び、本文と出典が表示される | 自動(UI): `StartupTests.testLearnDocsIndexAndDocumentOffline` | 現在 | 未実施 |
+| E2E-03-05 | ドキュメントの流れ | 学ぶタブから目次を開き、サブ項目のドキュメントを開く | 目次がドメインごとに並び、本文と出典が表示される | 自動(UI): `StartupTests.testLearnDocsIndexAndDocumentOffline`(目次の行・準備中の表示・本文・出典を確認する。ドメインごとの並びは確認しない)。ドメインごとの並びの確認は自動(追加) | 現在 | 未実施 |
 | E2E-03-06 | ケースの流れ | ケースの一覧から詳細を開き、「ケースで練習」へ進む | 要約と公式ページへのリンクが出る。練習の画面へ進める(画面の遷移だけを確認する。選んだケースで練習が絞られていることは、このテストでは確認していない) | 自動(UI): `StartupTests.testLearnCaseListDetailAndPracticeOffline` | 現在 | 未実施 |
 | E2E-03-07 | 分析の流れ | 解答がない状態で、分析タブを開く | 全ドメインが「—」で表示される | 自動(UI): `StartupTests.testAnalyticsShowsDomainsWithoutAnswersOffline` | 現在 | 未実施 |
 | E2E-03-08 | 設定の流れ | ホームから設定を開き、シャッフルを切り替え、試験のデータを削除する | 設定が保存される。削除を確定するとシートが閉じ、試験のデータの削除のあとも設定(シャッフル)が残る。削除の前に履歴を作っていないので、履歴のない状態に戻ることは、このテストでは確認していない | 自動(UI): `StartupTests.testSettingsShuffleAndDeleteExamDataOffline` | 現在 | 未実施 |
