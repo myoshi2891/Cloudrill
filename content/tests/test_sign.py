@@ -72,6 +72,21 @@ def test_sign_preserves_manifest_bytes(pack):
     assert (pack / "manifest.json").read_bytes() == before
 
 
+@pytest.mark.parametrize("key_args", [["--test-key", "test-2026"], ["--key-env", "PACK_TEST_SEED"]])
+def test_cli_signs_unsigned_pack(unsigned, tmp_path, monkeypatch, key_args):
+    # Arrange: 署名のないパック(既存の manifest.sig に頼らない)
+    target = tmp_path / "pack"
+    shutil.copytree(unsigned, target)
+    assert not (target / "manifest.sig").exists()
+    monkeypatch.setenv("PACK_TEST_SEED", base64.b64encode(signing_key("test-2026").private_bytes_raw()).decode())
+    # Act
+    code = main(["--manifest", str(target / "manifest.json"), "--key-id", "test-2026", *key_args])
+    # Assert: CLI が作った署名で検証が通る
+    assert code == 0
+    assert (target / "manifest.sig").is_file()
+    assert verify(target)["keyID"] == "test-2026"
+
+
 def test_key_id_mismatch_exits_2(pack):
     before = (pack / "manifest.sig").read_bytes()
     assert main(["--manifest", str(pack / "manifest.json"), "--key-id", "wrong", "--test-key", "test-2026"]) == 2
@@ -139,9 +154,11 @@ def test_unknown_key(pack):
 
 
 def test_verified_key_id_must_match(pack):
+    # test-2026 で署名し、keyID は同じく信頼する test-next にする(署名を検証できた鍵と keyID が一致しない)
     rewrite(pack, keyID="test-next")
     with pytest.raises(VerificationError, match="signature_invalid"):
-        verify(pack)
+        verify_pack(pack, expected_exam_id="test-alpha", key_ring={
+            "test-2026": signing_key("test-2026").public_key(), "test-next": signing_key("test-next").public_key()})
 
 
 def test_key_rotation_tries_all_keys(pack):
@@ -196,14 +213,19 @@ def test_unsafe_paths(pack, path):
         verify(pack)
 
 
-@pytest.mark.parametrize("directory", [False, True])
-def test_symlink_is_rejected(pack, tmp_path, directory):
-    path = pack / ("questions" if directory else "exam.json")
+@pytest.mark.parametrize("name", ["exam.json", "questions", "manifest.json", "manifest.sig"])
+def test_symlink_is_rejected(pack, tmp_path, name):
+    path = pack / name
     target = tmp_path / "outside"
     path.rename(target)
-    path.symlink_to(target, target_is_directory=directory)
+    path.symlink_to(target, target_is_directory=target.is_dir())
     with pytest.raises(VerificationError, match="unsafe_path"):
         verify(pack)
+
+
+def test_extra_unlisted_symlink_is_accepted(pack, tmp_path):
+    (pack / "extra.json").symlink_to(tmp_path / "outside")
+    verify(pack)
 
 
 def test_verification_order(pack):
@@ -255,3 +277,25 @@ def test_sign_rejects_invalid_semver(pack, field):
     with pytest.raises(SigningError):
         sign_manifest(path, "test-2026", signing_key("test-2026"))
     assert (pack / "manifest.sig").read_bytes() == before
+
+
+def _unlist(pack, path):
+    manifest = json.loads((pack / "manifest.json").read_bytes())
+    manifest["files"] = [entry for entry in manifest["files"] if entry["path"] != path]
+    raw = json.dumps(manifest).encode()
+    (pack / "manifest.json").write_bytes(raw)
+    (pack / "manifest.sig").write_bytes(base64.b64encode(signing_key("test-2026").sign(raw)))
+
+
+# LOADED_FILES から外しても確認が消えないよう、期待するパスを明示する
+@pytest.mark.parametrize("path", ["exam.json", "vendor.json", "questions/index.json", "exam-sets.json", "docs/index.json"])
+def test_unlisted_loaded_file_is_rejected(pack, path):
+    _unlist(pack, path)
+    with pytest.raises(VerificationError) as error:
+        verify(pack)
+    assert (error.value.code, error.value.detail) == ("file_missing", path)
+
+
+def test_extra_unlisted_file_is_accepted(pack):
+    (pack / "extra.json").write_text("{}", encoding="utf-8")
+    assert verify(pack)

@@ -1,9 +1,12 @@
 """署名 → デコード → 形式 → アプリ版 → 試験 → 版戻し → ファイルの順で検証する。"""
 
 import base64
+import errno
 import hashlib
 import json
+import os
 import re
+import stat
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -14,6 +17,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from contentvalidate.schemas import validator_for
 from .versions import version_key
 
+# Swift の PackLoader.loadedFiles と同じ。アプリが必ず読むファイルなので、manifest に載っていない(ハッシュを検証できない)パックを拒否する。
+LOADED_FILES = ("exam.json", "vendor.json", "questions/index.json", "exam-sets.json", "docs/index.json")
 
 class VerificationError(ValueError):
     """code は Swift の PackVerificationError の case に対応する snake_case。"""
@@ -24,15 +29,31 @@ class VerificationError(ValueError):
         super().__init__(f"{code}: {detail}" if detail else code)
 
 
+def _read_no_follow(path: Path, missing_code: str) -> bytes:
+    # 確認と読み込みのあいだにシンボリックリンクへ差し替えられても、リンク先を読まない(Swift の FileManagerReader と同じ)。
+    # FIFO などで待ち続けないよう O_NONBLOCK で開き、同じ記述子の fstat で通常のファイルだけを読む。
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise VerificationError("unsafe_path", path.name) from error
+        raise VerificationError(missing_code) from error
+    with os.fdopen(descriptor, "rb") as stream:
+        try:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise VerificationError(missing_code)
+            return stream.read()
+        except OSError as error:
+            raise VerificationError(missing_code) from error
+
+
 def _check_signature(directory: Path, key_ring: Mapping[str, Ed25519PublicKey]) -> tuple[bytes, set[str]]:
-    try:
-        raw = (directory / "manifest.json").read_bytes()
-    except OSError as error:
-        raise VerificationError("manifest_missing") from error
-    try:
-        encoded = (directory / "manifest.sig").read_bytes()
-    except OSError as error:
-        raise VerificationError("signature_missing") from error
+    # この2つは manifest の files に載らないので、_check_files ではなくここで確認する。
+    for name in ("manifest.json", "manifest.sig"):
+        if (directory / name).is_symlink():
+            raise VerificationError("unsafe_path", name)
+    raw = _read_no_follow(directory / "manifest.json", "manifest_missing")
+    encoded = _read_no_follow(directory / "manifest.sig", "signature_missing")
     try:
         signature = base64.b64decode(encoded, validate=True)
         if len(signature) != 64 or base64.b64encode(signature) != encoded:
@@ -89,6 +110,10 @@ def _check_files(directory: Path, manifest: dict[str, Any]) -> None:
     validator = validator_for("manifest")
     root = directory.resolve()
     pattern = validator.schema["$defs"]["FileEntry"]["properties"]["path"]["pattern"]
+    # manifest に載っていない余分なファイルは、読まれないので許容する。
+    listed = {entry["path"] for entry in manifest["files"]}
+    if unlisted := next((path for path in LOADED_FILES if path not in listed), None):
+        raise VerificationError("file_missing", unlisted)
     for entry in manifest["files"]:
         relative = entry["path"]
         path = root / relative

@@ -34,8 +34,15 @@ public struct PackVerifier: Sendable {
     }
 
     private func checkSignature(_ directory: URL) throws(PackVerificationError) -> (Data, Set<String>) {
-        guard let raw = try? Data(contentsOf: directory.appending(path: "manifest.json")) else { throw .manifestMissing }
-        guard let encoded = try? Data(contentsOf: directory.appending(path: "manifest.sig")) else { throw .signatureMissing }
+        // この2つは manifest の files に載らないので、checkFiles ではなくここで確認する。
+        for name in ["manifest.json", "manifest.sig"]
+        where (try? directory.appending(path: name).resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+            throw .unsafePath(name)
+        }
+        // 確認と読み込みのあいだにシンボリックリンクへ差し替えられても、リンク先を読まない(O_NOFOLLOW の記述子から読む)。
+        let reader = FileManagerReader()
+        guard let raw = try? reader.read(directory.appending(path: "manifest.json")) else { throw .manifestMissing }
+        guard let encoded = try? reader.read(directory.appending(path: "manifest.sig")) else { throw .signatureMissing }
         guard let signature = Data(base64Encoded: encoded), signature.count == 64,
               signature.base64EncodedData() == encoded else { throw .signatureInvalid }
         let verifiedIDs = Set(keyRing.keys.filter { $0.value.isValidSignature(signature, for: raw) }.keys)
@@ -54,6 +61,10 @@ public struct PackVerifier: Sendable {
 
     private func checkFiles(_ manifest: Manifest, directory: URL) throws(PackVerificationError) {
         let root = directory.standardizedFileURL
+        // 署名済みの manifest でも、PackLoader が読むファイルが載っていなければ、そのファイルはハッシュの検証を受けない。
+        // 載っていないものは欠落として拒否する。manifest に載っていない余分なファイルは、読まれないので許容する。
+        let listed = Set(manifest.files.map(\.path))
+        if let unlisted = PackLoader.loadedFiles.first(where: { !listed.contains($0) }) { throw .fileMissing(unlisted) }
         for entry in manifest.files {
             let relative = entry.path
             let file = try checkPath(relative, root: root)

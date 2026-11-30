@@ -70,6 +70,17 @@ def test_only_option(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     assert main(["--root", str(root), "--only", "ci-01,CI-02"]) == 0
 
 
+def test_only_option_runs_selected_rules(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Arrange: CI-02 の違反だけを持つコンテンツ
+    root = materialize("CI-02-case-mismatch", tmp_path)
+    # Act
+    code = main(["--root", str(root), "--only", "CI-02,CI-03", "--format", "json"])
+    # Assert: 選んだルールは実行され、違反を報告する
+    rules = {issue["rule"] for issue in json.loads(capsys.readouterr().out)}
+    assert code == 1
+    assert rules == {"CI-02"}
+
+
 def test_unknown_rule_in_only_exits_two(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--only", "CI-99"])
@@ -90,6 +101,23 @@ def test_cli_exam_option_limits_exams(tmp_path: Path, capsys: pytest.CaptureFixt
     files = {issue["file"] for issue in json.loads(capsys.readouterr().out)}
     assert code == 0
     assert not any(f.startswith("exams/test-gamma/") for f in files)
+
+
+def test_cli_exam_option_runs_selected_exam(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Arrange: test-alpha と test-gamma の両方に違反(英語訳の欠落)がある
+    root = materialize(None, tmp_path)
+    gamma = copy_exam(root, "test-gamma")
+    for question in (
+        gamma / "questions/domain2/Q-2.2-0101.yaml",
+        root / "exams/test-alpha/questions/domain2/Q-2.1-0015.yaml",
+    ):
+        question.write_text(question.read_text(encoding="utf-8").replace("  en: ", "  en_removed: ", 1), encoding="utf-8")
+    # Act
+    main(["--root", str(root), "--exam", "test-gamma", "--format", "json"])
+    # Assert: 選んだ試験は検証され、その違反が残る
+    files = {issue["file"] for issue in json.loads(capsys.readouterr().out)}
+    assert files
+    assert all(f.startswith("exams/test-gamma/") for f in files), files
 
 
 def test_cli_unknown_exam_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
