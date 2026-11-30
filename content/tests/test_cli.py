@@ -104,11 +104,14 @@ def test_cli_exam_option_limits_exams(tmp_path: Path, capsys: pytest.CaptureFixt
 
 
 def test_cli_exam_option_runs_selected_exam(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # Arrange: test-gamma にだけ違反(英語訳の欠落)がある
+    # Arrange: test-alpha と test-gamma の両方に違反(英語訳の欠落)がある
     root = materialize(None, tmp_path)
     gamma = copy_exam(root, "test-gamma")
-    question = gamma / "questions/domain2/Q-2.2-0101.yaml"
-    question.write_text(question.read_text(encoding="utf-8").replace("  en: ", "  en_removed: ", 1), encoding="utf-8")
+    for question in (
+        gamma / "questions/domain2/Q-2.2-0101.yaml",
+        root / "exams/test-alpha/questions/domain2/Q-2.1-0015.yaml",
+    ):
+        question.write_text(question.read_text(encoding="utf-8").replace("  en: ", "  en_removed: ", 1), encoding="utf-8")
     # Act
     main(["--root", str(root), "--exam", "test-gamma", "--format", "json"])
     # Assert: 選んだ試験は検証され、その違反が残る
