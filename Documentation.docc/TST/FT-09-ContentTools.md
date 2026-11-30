@@ -26,12 +26,12 @@
 |---|---|---|---|---|---|---|
 | FT-09-01 | 検証の終了コード | 違反のないコンテンツ、error のあるコンテンツ、存在しないルートや壊れた設定を渡す | 順に 0・1・2 で終了する | 自動: `test_cli.test_exit_code_zero_for_valid`、`test_exit_code_one_on_error`、`test_missing_root_exits_two`、`test_broken_config_exits_two` | 現在 | 未実施 |
 | FT-09-02 | warning の扱い | warning だけのコンテンツを、`--strict` なし・ありで検証する | なしでは 0、ありでは 1 で終了する | 自動: `test_cli.test_warning_only_exits_zero_unless_strict`、`test_rules.test_strict_promotes_warnings` | 現在 | 未実施 |
-| FT-09-03 | ルールと試験の絞り込み | `--only CI-02,CI-03`、`--exam <ID>`、存在しないルール、存在しない試験 ID を指定する | 指定したルール・試験だけを検証する。存在しない指定は 2 で終了する | 自動: `test_cli.test_only_option_runs_selected_rules`(`--only CI-02,CI-03` で、CI-02 の違反を報告する)、`test_only_option`(選ばないルールの違反を報告しない)、`test_unknown_rule_in_only_exits_two`、`test_cli_exam_option_runs_selected_exam`(違反のある試験を選ぶと、その違反を報告する)、`test_cli_exam_option_limits_exams`(選ばない試験の違反を報告しない)、`test_cli_unknown_exam_exits_2` | 現在 | 未実施 |
+| FT-09-03 | ルールと試験の絞り込み | `--only CI-02,CI-03`、`--exam <ID>`、存在しないルール、存在しない試験 ID を指定する | 指定したルールだけを検証する。`--exam` は、試験ごとのルールを指定した試験だけに絞る。全体のルール(`catalog.yaml` の試験 ID の実在・重複を確認する CI-13 など)は、`--exam` を指定しても実行する。存在しない指定は 2 で終了する | 自動: `test_cli.test_only_option_runs_selected_rules`(`--only CI-02,CI-03` で、CI-02 の違反を報告する)、`test_only_option`(選ばないルールの違反を報告しない)、`test_unknown_rule_in_only_exits_two`、`test_cli_exam_option_runs_selected_exam`(違反のある試験を選ぶと、その違反を報告する)、`test_cli_exam_option_limits_exams`(選ばない試験の違反を報告しない)、`test_cli_unknown_exam_exits_2` | 現在 | 未実施 |
 | FT-09-04 | 出力の形式 | `--format json`、`--format github` で出力する。メッセージに改行や `%` を含める | JSON は配列(違反なしなら空)。GitHub 形式はエスケープされ、パスはワークスペースからの相対になる | 自動: `test_cli.test_json_format`、`test_json_format_empty_list_for_valid`、`test_github_format`、`test_github_escaping`、`test_github_paths_are_relative_to_workspace` | 現在 | 未実施 |
 | FT-09-05 | 各ルールの検出 | 違反ケースの fixture(valid との差分)を、ルールごとに検証する | 全ルールに違反ケースがあり、`expected.yaml` に書いたルールと深刻度だけを検出する。valid の fixture では何も検出しない | 自動: `test_rules.test_every_rule_has_an_invalid_case`、`test_invalid_case_detects_only_expected_rules`、`test_valid_fixture_passes_all_rules` | 現在 | 未実施 |
 | FT-09-06 | 違反の連鎖の防止 | Schema に違反したファイルを含むコンテンツを検証する。`--only` で CI-01 を外す | Schema 違反のファイルを、ファイル間のルールの対象から外す。試験定義が違反なら、それを使うルールは何も報告しない | 自動: `test_rules.test_only_without_ci01_still_skips_schema_invalid_files`、`test_rules_skip_when_exam_definition_invalid`、`test_ci05_delegation_does_not_report_ci01` | 現在 | 未実施 |
 | FT-09-07 | 行番号と重複キー | 違反のある行、YAML の構文エラー、重複したキーを含むファイル | 違反に行番号を付ける。重複したキーをエラーにする | 自動: `test_rules.test_issue_reports_line_number`、`test_yaml_syntax_error_has_line`、`test_duplicate_yaml_key_is_reported` | 現在 | 未実施 |
-| FT-09-08 | 設定の重ね合わせ | 全体の `validation.yaml` に、試験ごとの設定を重ねる。未知のキー・型の違う値を入れる | 試験ごとの値で上書きする(入れ子は深くマージ、リストは置き換え)。不備は 2 で終了する | 自動: `test_config.test_exam_config_overrides_global_threshold`、`test_exam_config_merges_nested_mapping`、`test_exam_config_replaces_list`、`test_exam_config_rejects_unknown_key`、`test_cli_bad_exam_config_exits_2` | 現在 | 未実施 |
+| FT-09-08 | 設定の重ね合わせ | 全体の `validation.yaml` に、試験ごとの設定を重ねる。未知のキー・型の違う値を入れる | 試験ごとの値で上書きする(入れ子は深くマージ、リストは置き換え)。不備は 2 で終了する | 自動: `test_config.test_exam_config_overrides_global_threshold`、`test_exam_config_merges_nested_mapping`、`test_exam_config_replaces_list`、`test_exam_config_rejects_unknown_key`、`test_cli_bad_exam_config_exits_2`(CLI での終了コード 2 は、未知のキーの場合だけを確認する)。型の違う値は `test_exam_config_rejects_bool_as_number`・`test_exam_config_rejects_non_bool_count_ties` が `ConfigError` を確認するだけで、CLI で 2 で終了することは自動(追加) | 現在 | 未実施 |
 | FT-09-09 | リポジトリのコンテンツ(AC-06) | リポジトリの `content/` を検証する | error が 0 件である | 自動: `test_cli.test_repository_content_has_no_errors` | 現在 | 未実施 |
 | FT-09-10 | 試験ごとの分岐がないこと | 検証ツールのソースを調べる。形の違う 2 つの試験を検証する | 試験固有の値や分岐がない。別の試験で同じ ID を使える | 自動: `test_extensibility.test_validator_has_no_exam_specific_literals`、`test_each_exam_fixture_is_validated`、`test_same_id_in_other_exam_is_allowed` | 現在 | 未実施 |
 | FT-09-11 | パックのビルド | `build_pack.py` を、正しい引数、`SOURCE_DATE_EPOCH` なし、既存の出力先、検証 error のあるコンテンツで実行する | 順に、成功(0)、引数の不備(2)、出力先の不備(2)、検証 error(1)。warning だけならビルドする | 自動: `test_build_pack.test_build_requires_source_date_epoch`、`test_build_refuses_existing_output`、`test_build_aborts_on_validation_error`、`test_build_allows_warnings`、`test_build_rejects_bad_arguments` | 現在 | 未実施 |
@@ -45,7 +45,8 @@
 
 ## 3. 既存のテストで覆われていない点
 
-- この観点の項目は、すべて既存の自動テストに対応づけた。ただし、次の 3 項目には既存の自動テストで覆われていない確認があり、テストの追加が必要である。
+- この観点の項目は、すべて既存の自動テストに対応づけた。ただし、次の 4 項目には既存の自動テストで覆われていない確認があり、テストの追加が必要である。
+  - **FT-09-08**: 型の違う値を含む試験ごとの設定で、CLI が 2 で終了すること。
   - **FT-09-15**: 版の合わない問題が複数あるときに、報告のファイルと全問の ID が正しいこと。
   - **FT-09-16**: HEAD に 405 を返した URL に、GET の要求を実際に送ったこと。
   - **FT-09-18**: 鍵 ID と合わない秘密鍵での署名を、署名ツールが拒否するか。
