@@ -36,15 +36,61 @@ enum ScreenCondition: String, CaseIterable, Sendable, CustomTestStringConvertibl
                                size: CGSize(width: 402, height: 874), traits: traits)
     }
 
-    /// 文字の描画の差(アンチエイリアス)だけを許容する。
-    /// View の `.task` の副作用(読み込みの再実行、scenePhase の反映)が終わった後の状態を撮る
-    var strategy: Snapshotting<UIViewController, UIImage> {
-        .wait(for: 0.5, on: .image(on: config, perceptualPrecision: 0.98))
+    /// 文字の描画の差(アンチエイリアス)だけを許容する
+    private var strategy: Snapshotting<UIViewController, UIImage> {
+        .image(on: config, perceptualPrecision: 0.98)
+    }
+
+    /// 画面を先にウィンドウへ表示し、表示時の処理(`.task` の読み込み、scenePhase の反映)が落ち着いて
+    /// `isReady` が満たされてから撮る。`.wait` は表示前に待つだけで `.task` を走らせないため使わない。
+    /// 撮影後はウィンドウから外す。名前と保存先は呼び出し元のテストのものを使う
+    @MainActor func assertScreen(
+        _ view: some View,
+        until isReady: @MainActor () -> Bool = { true },
+        fileID: StaticString = #fileID, filePath: StaticString = #filePath,
+        testName: String = #function, line: UInt = #line, column: UInt = #column
+    ) async throws {
+        let controller = host(view)
+        let container = UIViewController()
+        let window = UIWindow(frame: CGRect(origin: .zero, size: config.size ?? .zero))
+        window.rootViewController = container
+        container.addChild(controller)
+        controller.view.frame = container.view.bounds
+        container.view.addSubview(controller.view)
+        controller.didMove(toParent: container)
+        window.isHidden = false
+        container.beginAppearanceTransition(true, animated: false)
+        container.endAppearanceTransition()
+        defer {
+            // 撮影で別のウィンドウへ移っている場合も、親子関係とウィンドウを確実に外す
+            controller.willMove(toParent: nil)
+            controller.view.removeFromSuperview()
+            controller.removeFromParent()
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        try await settle(until: isReady)
+        assertSnapshot(of: controller, as: strategy, named: rawValue, fileID: fileID, file: filePath,
+                       testName: testName, line: line, column: column)
+    }
+
+    /// 最低 0.5 秒は表示を続け、その後 `isReady` を最大 2 秒待つ。満たされなければ失敗として記録する
+    @MainActor private func settle(until isReady: @MainActor () -> Bool) async throws {
+        try await Task.sleep(for: .milliseconds(500))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !isReady() {
+            guard ContinuousClock.now < deadline else {
+                Issue.record("画面が撮影できる状態になりませんでした(\(rawValue))")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     /// 画面を NavigationStack に置き、配色と文字サイズを SwiftUI の環境値にも反映する。
     /// 撮影用のウィンドウはシーンを持たず scenePhase が active にならない(模試が中断扱いになる)ため、active を与える
-    @MainActor func host(_ view: some View) -> UIViewController {
+    @MainActor private func host(_ view: some View) -> UIViewController {
         let root = NavigationStack { view }
             .environment(\.scenePhase, .active)
             .environment(\.colorScheme, self == .dark ? .dark : .light)
