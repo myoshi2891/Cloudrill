@@ -61,8 +61,9 @@ swift test --package-path packages/Domain
 swift test --package-path packages/Data
 swift test --package-path packages/Presentation
 swift test --package-path packages/AppComposition
-# スナップショット（iOS Simulator のみ。参照画像の再記録は TEST_RUNNER_SNAPSHOT_TESTING_RECORD=all を前に付ける）
+# スナップショット（iOS Simulator のみ）。2行目は参照画像の再記録（変数はサブシェル内の xcodebuild の直前に置く）
 (cd packages/Presentation && xcodebuild test -scheme Presentation-Package -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' -only-testing:SnapshotTests)
+(cd packages/Presentation && TEST_RUNNER_SNAPSHOT_TESTING_RECORD=all xcodebuild test -scheme Presentation-Package -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' -only-testing:SnapshotTests)
 swift test --package-path packages/DomainModels --filter FixtureDecodingTests   # 単一テスト
 
 # 行カバレッジ(Sources の *TestSupport/ を除く。最低値を下回ると終了コード 1)
