@@ -70,22 +70,23 @@ enum ScreenCondition: String, CaseIterable, Sendable, CustomTestStringConvertibl
             window.rootViewController = nil
         }
 
-        try await settle(until: isReady)
+        guard try await settle(until: isReady) else { return }
         assertSnapshot(of: controller, as: strategy, named: rawValue, fileID: fileID, file: filePath,
                        testName: testName, line: line, column: column)
     }
 
-    /// 最低 0.5 秒は表示を続け、その後 `isReady` を最大 2 秒待つ。満たされなければ失敗として記録する
-    @MainActor private func settle(until isReady: @MainActor () -> Bool) async throws {
+    /// 最低 0.5 秒は表示を続け、その後 `isReady` を最大 2 秒待つ。満たされなければ失敗として記録して `false` を返す
+    @MainActor private func settle(until isReady: @MainActor () -> Bool) async throws -> Bool {
         try await Task.sleep(for: .milliseconds(500))
         let deadline = ContinuousClock.now + .seconds(2)
         while !isReady() {
             guard ContinuousClock.now < deadline else {
                 Issue.record("画面が撮影できる状態になりませんでした(\(rawValue))")
-                return
+                return false
             }
             try await Task.sleep(for: .milliseconds(50))
         }
+        return true
     }
 
     /// 画面を NavigationStack に置き、配色と文字サイズを SwiftUI の環境値にも反映する。
