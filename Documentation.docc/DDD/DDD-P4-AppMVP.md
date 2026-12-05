@@ -6,7 +6,7 @@
 | 作成日 | 2026-10-21 |
 | 上位文書 | [詳細設計書(索引・共通設計)](../DDD.md) |
 | 対象 | `ExamPrepApp`(アプリ本体)、`packages/Presentation`、`ExamPrepAppUITests` |
-| ステータス | 未完了。S17（受け入れ基準の UI テスト）まで実装済みで、S18（アクセシビリティとスナップショット）は未着手。NFR-01 の実機計測も未実施（2026-11-01 時点。旧記載「S09まで」は 2026-10 時点の履歴） |
+| ステータス | 未完了。S17（受け入れ基準の UI テスト）まで実装済み。S18 はスナップショットテスト（6画面×3条件）まで実装済みで、Accessibility Inspector の監査・実機 VoiceOver（AC-07）・視差効果を減らす設定の確認は未実施。NFR-01 の実機計測も未実施（2026-12-01 時点。旧記載「S09まで」は 2026-10 時点の履歴） |
 
 ---
 
@@ -215,6 +215,16 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --packag
 - 起動時間は Simulator（Debug・UI テスト用の設定）で平均 5.28 秒だった。NFR-01 の 2 秒を大きく上回るため、Release の実機で計測して要因を調べる必要がある（P4 の残課題）。
 - 2026-11-01: 起動時間の調査用に AppComposition の OSLog 区間計測（ストア生成・パック起動・選択復元）と、試験選択が操作可能になるまでの UI 計測（`testLaunchToExamPickerPerformance`）を追加。上記の19件全件成功はこの追加前の結果で、追加したテストは単体で成功した（参考値）が、追加後の UI テスト全件は再実行していない。実機は接続不可で、Release 起動には本番 App Group・パックも必要なため NFR-01 は未判定。P4-S18 は未着手で、P4 は未完了。手順と残課題は `docs/handoffs/2026-11-01-p4-startup-profiling.md`。
 - 引き継ぎは `docs/handoffs/2026-11-01-p4-s17-ui-tests.md`。
+
+### 継続実装: P4-S18 アクセシビリティとスナップショット（2026-12-01）
+
+- `swift-snapshot-testing`（1.19.7、`.upToNextMinor`）を Presentation のテストターゲット `SnapshotTests` だけに追加した（第2節の採用確認に基づく）。アプリ本体と pbxproj は変更していない。
+- `ScreenSnapshotTests` で SCR-001・012・014・015・031・042 をライト・ダーク・最大の文字サイズ（`accessibility5`）の3条件で記録した（18枚、`Tests/SnapshotTests/__Snapshots__/`）。固定データは `SnapshotFixtures`（test-alpha の定義、固定日時・UUID・文言）で、AppCoreTests は変更していない。
+- 参照端末は iPhone 17 / iOS 27.0 の Simulator。ほかの端末では `.enabled(if:)` でスキップし、macOS の `swift test`（CI）では `#if canImport(UIKit)` で空のターゲットになる。利用者の判断により CI には iOS ジョブを追加していない。
+- 撮影用のウィンドウはシーンを持たず scenePhase が active にならないため、模試が中断扱いになり操作部品が無効で写った。`environment(\.scenePhase, .active)` を与えて解消した。あわせて、`.task` の副作用が終わった後の状態を撮るため `.wait` を入れている。製品コードは変更していない。
+- 記録後に2回続けて実行し、18枚すべて一致した。Presentation の macOS テスト143件も成功した。
+- 未実施: Accessibility Inspector の監査（警告0件）、実機 VoiceOver による模試の開始から提出まで（AC-07。端末は接続不可）、視差効果を減らす設定の確認（`withAnimation`・`.transition` は0件で、遷移はシステム標準）。完了条件の「手動テストの記録が PR にある」を満たしていないため、S18 と P4 は未完了。
+- 引き継ぎは `docs/handoffs/2026-12-01-p4-s18-snapshots.md`。
 
 ---
 

@@ -18,7 +18,9 @@ let package = Package(
     ],
     dependencies: [.package(path: "../DomainModels"), .package(path: "../Domain"),
                    // Markdown のパースだけに使う。描画は DesignSystem.MarkdownView(DDD 8 章)
-                   .package(url: "https://github.com/swiftlang/swift-markdown.git", .upToNextMinor(from: "0.9.0"))],
+                   .package(url: "https://github.com/swiftlang/swift-markdown.git", .upToNextMinor(from: "0.9.0")),
+                   // 主要画面のスナップショットテスト(P4-S18)だけに使う。アプリ本体には含めない
+                   .package(url: "https://github.com/pointfreeco/swift-snapshot-testing.git", .upToNextMinor(from: "1.19.7"))],
     targets: [
         .target(name: "DesignSystem", dependencies: ["DomainModels", .product(name: "Markdown", package: "swift-markdown")],
                 resources: [.process("Resources")]),
@@ -57,6 +59,14 @@ let package = Package(
         .testTarget(name: "AppCoreTests", dependencies: ["AppCore", "HomeFeature", "ExamFeature", "PracticeFeature", "FlashcardFeature",
             "LearnFeature", "AnalyticsFeature", "SettingsFeature",
             .product(name: "DomainTestSupport", package: "Domain")]),
+        // iOS Simulator(iPhone 17 / iOS 27.0)でだけ実行する。macOS の swift test では空のターゲットになる
+        .testTarget(name: "SnapshotTests", dependencies: ["AppCore", "DesignSystem", "HomeFeature", "ExamFeature",
+            "FlashcardFeature", "LearnFeature", "DomainModels",
+            .product(name: "DomainInterfaces", package: "Domain"), .product(name: "StudyModels", package: "Domain"),
+            .product(name: "ExamEngine", package: "Domain"), .product(name: "FSRS", package: "Domain"),
+            .product(name: "QuestionSelector", package: "Domain"), .product(name: "DomainTestSupport", package: "Domain"),
+            .product(name: "SnapshotTesting", package: "swift-snapshot-testing")],
+            exclude: ["__Snapshots__"]),
     ],
     swiftLanguageModes: [.v6]
 )
