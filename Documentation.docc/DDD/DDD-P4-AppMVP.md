@@ -6,7 +6,7 @@
 | 作成日 | 2026-10-21 |
 | 上位文書 | [詳細設計書(索引・共通設計)](../DDD.md) |
 | 対象 | `ExamPrepApp`(アプリ本体)、`packages/Presentation`、`ExamPrepAppUITests` |
-| ステータス | 未完了。S17（受け入れ基準の UI テスト）まで実装済み。S18 はスナップショットテスト（6画面×3条件）まで実装済みで、Accessibility Inspector の監査・実機 VoiceOver（AC-07）・視差効果を減らす設定の確認は未実施。NFR-01 の実機計測も未実施（2026-12-01 時点。旧記載「S09まで」は 2026-10 時点の履歴） |
+| ステータス | 未完了。S17（受け入れ基準の UI テスト）まで実装済み。S18 はスナップショットテスト（6画面×3条件）と、6画面の自動のアクセシビリティ監査（指摘0件）まで実装済み。Accessibility Inspector での確認・実機 VoiceOver（AC-07）・視差効果を減らす設定の確認は未実施。NFR-01 の実機計測も未実施（2026-12-06 時点。旧記載「S09まで」は 2026-10 時点の履歴） |
 
 ---
 
@@ -225,6 +225,17 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --packag
 - 記録後に2回続けて実行し、18枚すべて一致した。Presentation の macOS テスト143件も成功した。
 - 未実施: Accessibility Inspector の監査（警告0件）、実機 VoiceOver による模試の開始から提出まで（AC-07。端末は接続不可）、視差効果を減らす設定の確認（`withAnimation`・`.transition` は0件で、遷移はシステム標準）。完了条件の「手動テストの記録が PR にある」を満たしていないため、S18 と P4 は未完了。
 - 引き継ぎは `docs/handoffs/2026-12-01-p4-s18-snapshots.md`。
+
+### 継続実装: P4-S18 アクセシビリティ監査（2026-12-06）
+
+- 検証手順2（監査）を、UI テスト `AccessibilityAuditUITests` で自動にした（TST E2E-06 の未決事項 No.2 を決定）。実行は参照端末（iPhone 17 / iOS 27.0 の Simulator）だけで、ほかの端末と CI では skip する。監査の種類・位置・除外は TST E2E-06 第3節に記載した。
+- 指摘への対処として、DesignSystem に配色を追加した（`StudyColors.accent`・`onAccent`・`secondaryText`、`studyTint()`・`studyForeground(_:)`・`studyOnAccentLabel()`）。値は、4.5:1 以上を単体テストで保証する。
+  - アクセントカラー: システム標準の青は、iOS 27 で #0088FF。白とのコントラスト比は 3.52:1 だった。これをライト #005EC2・ダーク #4DA3FF に変え、`AppRootView` とスナップショットに適用した。
+  - セクション見出しと `.secondary` の文字: #85858B / #F2F2F7 は 3.29:1 だった。指摘された画面で、補助の文字色に変えた。
+  - `.borderedProminent` の文字: ダークの明るい塗りの上では黒にする。無効のときは、システムの表示に任せる。
+- 18枚のスナップショットを再記録した（16枚が変化）。2回続けて成功した。PracticeView（6画面の外）も、ダークでの悪化を避けるため、`studyOnAccentLabel()` を適用した。
+- 監査は2回続けて0件だった。UI テストは全件（既存20件と監査5件の計25件）成功した（iPhone 17 / iOS 27.0）。Accessibility Inspector での確認（PR の記録用）、実機 VoiceOver、視差効果を減らす設定の確認は未実施。S18 と P4 は未完了。
+- 引き継ぎは `docs/handoffs/2026-12-06-p4-s18-accessibility-audit.md`。
 
 ---
 
