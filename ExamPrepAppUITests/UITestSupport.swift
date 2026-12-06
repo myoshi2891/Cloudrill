@@ -76,7 +76,9 @@ extension XCTestCase {
             let target = choice(id)
             test.reveal(target, in: app)
             target.tap()
-            XCTAssertTrue(target.label.contains("選択済み"), target.label)
+            // 選択の保存は非同期なので、ラベルが「選択済み」に変わるまで待つ
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "選択済み"), object: target)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, target.label)
         }
     }
 
