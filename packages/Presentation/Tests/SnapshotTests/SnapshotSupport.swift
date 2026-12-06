@@ -2,6 +2,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import DesignSystem
 import SnapshotTesting
 import Testing
 
@@ -93,6 +94,7 @@ enum ScreenCondition: String, CaseIterable, Sendable, CustomTestStringConvertibl
     /// 撮影用のウィンドウはシーンを持たず scenePhase が active にならない(模試が中断扱いになる)ため、active を与える
     @MainActor private func host(_ view: some View) -> UIViewController {
         let root = NavigationStack { view }
+            .studyTint()
             .environment(\.scenePhase, .active)
             .environment(\.colorScheme, self == .dark ? .dark : .light)
             .environment(\.dynamicTypeSize, self == .largestText ? .accessibility5 : .large)
