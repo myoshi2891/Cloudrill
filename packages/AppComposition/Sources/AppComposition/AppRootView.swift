@@ -1,6 +1,7 @@
 import SwiftUI
 import OSLog
 import AppCore
+import DesignSystem
 import HomeFeature
 import ExamFeature
 import PracticeFeature
@@ -34,6 +35,7 @@ public struct AppRootView: View {
                 }
             } else { ProgressView().accessibilityLabel(Text("loading", bundle: .module)) }
         }
+        .studyTint()
         .task {
             guard environment == nil, !failed else { return }
             let preparation = StartupMetrics.signposter.beginInterval("StartupPreparation", id: StartupMetrics.signposter.makeSignpostID())

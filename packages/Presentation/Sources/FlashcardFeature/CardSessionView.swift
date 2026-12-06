@@ -1,5 +1,6 @@
 import SwiftUI
 import AppCore
+import DesignSystem
 import DomainModels
 import FSRS
 
@@ -33,18 +34,19 @@ public struct CardSessionView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(String(format: String(localized: "card.progress", bundle: .module), model.state.index + 1, model.faces.count))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).studyForeground(StudyColors.secondaryText)
                 if let face = model.current {
                     bilingual(face.front).font(.title3).accessibilityIdentifier("card-front")
                     if model.state.showsBack {
                         Divider()
                         bilingual(face.back).font(.body).accessibilityIdentifier("card-back")
-                        if let note = face.note { bilingual(note).font(.callout).foregroundStyle(.secondary) }
+                        if let note = face.note { bilingual(note).font(.callout).studyForeground(StudyColors.secondaryText) }
                     }
                 }
                 error
                 if model.state.showsBack { ratingButtons } else {
-                    Button { model.flip() } label: { Text("card.showAnswer", bundle: .module).frame(maxWidth: .infinity) }
+                    Button { model.flip() } label: { Text("card.showAnswer", bundle: .module).frame(maxWidth: .infinity)
+                            .studyOnAccentLabel() }
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("card-flip")
                 }
             }.padding()
@@ -68,7 +70,7 @@ public struct CardSessionView: View {
     private func bilingual(_ text: LocalizedText) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(text.ja)
-            if let en = text.en, en != text.ja { Text(en).foregroundStyle(.secondary).font(.callout) }
+            if let en = text.en, en != text.ja { Text(en).studyForeground(StudyColors.secondaryText).font(.callout) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private var finished: some View {

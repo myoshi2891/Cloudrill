@@ -22,7 +22,7 @@ public struct PracticeView: View {
                         }
                         flagButton
                         error
-                        Button { Task { await model.submit() } } label: { Text("practice.submit", bundle: .module) }
+                        Button { Task { await model.submit() } } label: { Text("practice.submit", bundle: .module).studyOnAccentLabel() }
                             .buttonStyle(.borderedProminent).disabled(!model.canSubmit)
                             .accessibilityIdentifier("practice-submit")
                     }.padding()
@@ -36,6 +36,7 @@ public struct PracticeView: View {
                     error
                     Button { model.next() } label: {
                         Text(LocalizedStringKey(model.state.index + 1 == model.questions.count ? "practice.finish" : "practice.next"), bundle: .module)
+                            .studyOnAccentLabel()
                     }.buttonStyle(.borderedProminent).padding().accessibilityIdentifier("practice-next")
                 }
             case .result: result

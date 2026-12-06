@@ -14,14 +14,14 @@ public struct ExamResultView: View {
                     Text(model.scoreText).font(.title.bold()).accessibilityIdentifier("result-score")
                     Text(String(format: String(localized: "result.elapsed", bundle: .module), model.elapsedMinutes))
                         .accessibilityIdentifier("result-elapsed")
-                } header: { Text("result.total", bundle: .module) }
+                } header: { Text("result.total", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 Section {
                     ForEach(model.domains) { row in breakdown(row) }
-                } header: { Text("result.domains", bundle: .module) }
+                } header: { Text("result.domains", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 if !model.cases.isEmpty {
                     Section {
                         ForEach(model.cases) { row in breakdown(row) }
-                    } header: { Text("result.cases", bundle: .module) }
+                    } header: { Text("result.cases", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 }
                 Section {
                     ForEach(model.questions) { question in
@@ -38,7 +38,7 @@ public struct ExamResultView: View {
                         }
                         .accessibilityIdentifier("result-question-\(question.number)")
                     }
-                } header: { Text("result.explanations", bundle: .module) }
+                } header: { Text("result.explanations", bundle: .module).studyForeground(StudyColors.secondaryText) }
             } else if model.isLoading { ProgressView() }
             if let error = model.error {
                 Text(LocalizedStringKey(error), bundle: .module)

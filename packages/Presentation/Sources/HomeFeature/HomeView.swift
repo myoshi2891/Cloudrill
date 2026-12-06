@@ -34,7 +34,7 @@ public struct HomeView: View {
                 Section {
                     Button(action: model.startLearning) { Text("start", bundle: .module) }
                         .accessibilityIdentifier("homeStartLearning")
-                } header: { Text("today", bundle: .module) }
+                } header: { Text("today", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 if model.state.isHistoryLoaded { Section {
                     if let id = model.state.weakDomain,
                        let index = model.definition.domains.firstIndex(where: { $0.id == id }) {
@@ -43,13 +43,13 @@ public struct HomeView: View {
                     } else {
                         Text("empty", bundle: .module).accessibilityIdentifier("homeNoData")
                     }
-                } header: { Text("weakness", bundle: .module) } }
+                } header: { Text("weakness", bundle: .module).studyForeground(StudyColors.secondaryText) } }
                 if model.definition.features.flashcards && model.state.isCardsLoaded {
                     Section {
                         Text(String(format: String(localized: "dueCount", bundle: .module), model.state.dueCards))
                             .accessibilityIdentifier("homeDueCards")
                         Button(action: model.reviewCards) { Text("review", bundle: .module) }
-                    } header: { Text("cards", bundle: .module) }
+                    } header: { Text("cards", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 }
             }
             Section {

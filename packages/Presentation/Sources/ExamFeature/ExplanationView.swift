@@ -20,13 +20,13 @@ public struct ExplanationView: View {
                 }
                 Section {
                     ForEach(model.choices) { choice in choiceRow(choice) }
-                } header: { Text("explanation.choices", bundle: .module) }
+                } header: { Text("explanation.choices", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 if !question.references.isEmpty {
                     Section {
                         ForEach(Array(question.references.enumerated()), id: \.offset) { _, reference in
                             ReferenceLink(reference)
                         }
-                    } header: { Text("explanation.references", bundle: .module) }
+                    } header: { Text("explanation.references", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 }
                 Section {
                     if let subObjective = model.relatedDoc {

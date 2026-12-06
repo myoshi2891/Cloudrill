@@ -43,10 +43,52 @@ public enum DomainPalette {
     }
 }
 
+/// ライトとダークで別の値を持つ色。値はコントラストの検証にも使う。
+public struct SchemeColor: Hashable, Sendable {
+    public let light: PaletteRGB
+    public let dark: PaletteRGB
+
+    public func color(for scheme: ColorScheme) -> Color { (scheme == .dark ? dark : light).color }
+}
+
 public enum StudyColors {
     // Domain badges use these opaque surfaces so their contrast is independent of the parent view.
     public static func surface(for scheme: ColorScheme) -> Color { scheme == .dark ? .black : .white }
     public static func result(isCorrect: Bool, scheme: ColorScheme) -> Color {
         DomainPalette.color(forDomainAt: isCorrect ? 1 : 4, scheme: scheme)
     }
+    /// ボタン・リンクの色(.tint)。システム標準の青は白い背景で 4.5:1 に届かない(P4-S18 の監査)。
+    public static let accent = SchemeColor(light: PaletteRGB(hex: 0x005EC2), dark: PaletteRGB(hex: 0x4DA3FF))
+    /// アクセントカラーで塗ったボタン(.borderedProminent)の文字。ダークの明るい塗りには白ではなく黒を使う。
+    public static let onAccent = SchemeColor(light: PaletteRGB(hex: 0xFFFFFF), dark: PaletteRGB(hex: 0x000000))
+    /// 補助的な文字とセクション見出し。システムの .secondary と見出しの灰色は 4.5:1 に届かない。
+    public static let secondaryText = SchemeColor(light: PaletteRGB(hex: 0x6C6C70), dark: PaletteRGB(hex: 0xA1A1A6))
+}
+
+public extension View {
+    /// アプリ全体のアクセントカラー。アプリのルートと、画面を単独で表示するスナップショットで使う。
+    func studyTint() -> some View { modifier(StudyTint()) }
+    /// 配色(ライト／ダーク)に合わせて文字の色を決める。
+    func studyForeground(_ color: SchemeColor) -> some View { modifier(StudyForeground(color: color)) }
+    /// アクセントカラーで塗ったボタン(.borderedProminent)の文字。無効のときはシステムの表示に任せる。
+    func studyOnAccentLabel() -> some View { modifier(StudyOnAccentLabel()) }
+}
+
+private struct StudyOnAccentLabel: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+    func body(content: Content) -> some View {
+        if isEnabled { content.foregroundStyle(StudyColors.onAccent.color(for: scheme)) } else { content }
+    }
+}
+
+private struct StudyTint: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View { content.tint(StudyColors.accent.color(for: scheme)) }
+}
+
+private struct StudyForeground: ViewModifier {
+    let color: SchemeColor
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View { content.foregroundStyle(color.color(for: scheme)) }
 }

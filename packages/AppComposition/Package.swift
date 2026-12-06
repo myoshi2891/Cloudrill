@@ -12,6 +12,7 @@ let package = Package(
     targets: [
         .target(name: "AppComposition", dependencies: ["DomainModels",
             .product(name: "AppCore", package: "Presentation"),
+            .product(name: "DesignSystem", package: "Presentation"),
             .product(name: "HomeFeature", package: "Presentation"),
             .product(name: "ExamFeature", package: "Presentation"),
             .product(name: "PracticeFeature", package: "Presentation"),
