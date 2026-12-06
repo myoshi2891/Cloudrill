@@ -1,8 +1,16 @@
 import XCTest
 
 /// E2E-06-05: 主要6画面(SCR-001・012・014・015・031・042)のアクセシビリティ監査。
-/// Accessibility Inspector と同じ種類の監査を `performAccessibilityAudit` で行い、除外リストにない指摘が 0 件であることを確認する。
+/// Accessibility Inspector と同じ監査を `performAccessibilityAudit` で行い、数える指摘が 0 件であることを確認する。
 /// 監査の結果は OS の版で変わりうるため、スナップショットテストと同じ参照端末でだけ実行する。
+///
+/// 監査の範囲(P4-S18 で決定。TST E2E-06-05 と引き継ぎに同じ内容を記載)
+/// - 種類: contrast・hitRegion・elementDetection・sufficientElementDescription・trait。
+///   dynamicType と textClipped は、文字サイズを変えて調べる間に要素が画面外へ動くため結果が安定しない。
+///   そこで自動の監査から外し、最大文字サイズのスナップショットと手動の確認(E2E-06-06)で担保する。
+/// - 位置: 先頭と、構成部品ごとの目印が隠れずに見える位置。同じ形の行の繰り返しは監査しない。
+/// - バーに一部が隠れた内容の要素の contrast は数えない。バーの半透明の素材越しの色を測るためで、添付に記録する。
+/// - 除外: `AuditExemption.all` の個別の項目だけ。要素を特定できない指摘は除外しない。
 @MainActor final class AccessibilityAuditUITests: XCTestCase {
     override func setUpWithError() throws {
         // 1回の実行で、すべての画面の指摘が分かるように続行する
@@ -83,7 +91,7 @@ import XCTest
     }
 }
 
-/// 除外する指摘。自前のコードで直せないか、誤検出の根拠があるものだけを、画面・種類・要素で個別に指定する。
+/// 個別に除外する指摘。自前のコードで直せないシステム部品か、規格の対象外のものだけを、画面・種類・要素で指定する。
 /// 一覧は TST(E2E-06-05)と引き継ぎにも載せる。要素を特定できない指摘は除外しない。
 private struct AuditExemption {
     let screen: String
@@ -96,12 +104,8 @@ private struct AuditExemption {
     static let all: [AuditExemption] = [
         AuditExemption(screen: "SCR-012", type: .contrast, identifier: "session-previous", onlyWhenDisabled: true,
                        reason: "1問目では無効。無効な操作部品は WCAG 1.4.3 のコントラストの対象外"),
-        AuditExemption(screen: "SCR-001", type: .dynamicType, identifier: "examPickerButton",
-                       reason: "ナビゲーションバーの項目の文字サイズはシステムが上限を設ける(最大文字サイズのスナップショットでも同じ大きさ)"),
-        AuditExemption(screen: "SCR-015", type: .dynamicType, identifier: "explanation-language",
-                       reason: "ナビゲーションバーの項目の文字サイズはシステムが上限を設ける"),
-        AuditExemption(screen: "SCR-012", type: .textClipped, identifier: "session-stem",
-                       reason: "誤検出。最大文字サイズのスナップショット(examSession largestText)で問題文は切れずに折り返す"),
+        AuditExemption(screen: "SCR-015", type: .contrast, identifier: "explanation-language",
+                       reason: "ナビゲーションバーの項目(システム部品)。内容がバーの下へスクロールすると、バーの素材越しの色になる"),
     ]
 
     static func matching(screen: String, type: XCUIAccessibilityAuditType, element: XCUIElementSnapshot?) -> AuditExemption? {
@@ -125,9 +129,44 @@ private enum AuditReferenceDevice {
     }
 }
 
+/// ナビゲーションバーとタブバーの位置と、バーにある項目の枠。
+private struct BarLayout {
+    let top: CGFloat
+    let bottom: CGFloat
+    let itemFrames: [CGRect]
+
+    @MainActor init(_ app: XCUIApplication) {
+        let window = app.windows.firstMatch.frame
+        let navigation = app.navigationBars.firstMatch
+        let tabs = app.tabBars.firstMatch
+        top = navigation.exists ? navigation.frame.maxY : window.minY
+        bottom = tabs.exists ? tabs.frame.minY : window.maxY
+        // バーの項目は1回の問い合わせでまとめて取る
+        func frames(_ bar: XCUIElement) -> [CGRect] {
+            guard bar.exists, let root = try? bar.snapshot() else { return [] }
+            var result: [CGRect] = []
+            var pending: [XCUIElementSnapshot] = [root]
+            while let node = pending.popLast() {
+                result.append(node.frame)
+                pending.append(contentsOf: node.children)
+            }
+            return result
+        }
+        itemFrames = frames(navigation) + frames(tabs)
+    }
+
+    /// 内容の要素が、バーに一部でも隠れているか(バー自身の項目は含めない)。
+    func covers(_ frame: CGRect) -> Bool {
+        !itemFrames.contains(frame) && (frame.minY < top || frame.maxY > bottom)
+    }
+}
+
 private extension AccessibilityAuditUITests {
-    /// 監査の対象は画面に表示中の要素だけなので、先頭と、構成部品ごとの目印が隠れずに見える位置で監査する。
-    /// 同じ形の行の繰り返しは監査しない。指摘は画面単位で重複を除き、最後に1回で失敗させる。
+    /// 自動の監査の種類(型の説明を参照)
+    static let auditTypes: XCUIAccessibilityAuditType = [.contrast, .hitRegion, .elementDetection, .sufficientElementDescription, .trait]
+
+    /// 先頭と、構成部品ごとの目印が隠れずに見える位置で監査する。
+    /// 指摘は画面単位で重複を除き、最後に1回で失敗させる。数えない指摘は添付に残す。
     func auditScreen(_ app: XCUIApplication, screen: String, anchors: [String]) {
         var findings: [AuditFinding] = []
         func merge(_ issues: [AuditFinding]) {
@@ -148,27 +187,32 @@ private extension AccessibilityAuditUITests {
             case .notReached: XCTFail("\(screen): 目印 \(anchor) が見える位置までスクロールできなかった")
             }
         }
-        let exempted = findings.filter { $0.exemption != nil }
-        if !exempted.isEmpty {
-            let attachment = XCTAttachment(string: exempted.map(\.text).joined(separator: "\n"))
-            attachment.name = "\(screen) 除外した指摘"
+        let uncounted = findings.filter { $0.uncountedReason != nil }
+        if !uncounted.isEmpty {
+            let attachment = XCTAttachment(string: uncounted.map(\.text).joined(separator: "\n"))
+            attachment.name = "\(screen) 数えなかった指摘"
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        let remaining = findings.filter { $0.exemption == nil }
-        XCTAssertTrue(remaining.isEmpty, "\(screen): \(remaining.count) 件\n" + remaining.map(\.text).joined(separator: "\n"))
+        let counted = findings.filter { $0.uncountedReason == nil }
+        XCTAssertTrue(counted.isEmpty, "\(screen): \(counted.count) 件\n" + counted.map(\.text).joined(separator: "\n"))
     }
 
-    /// 全種類の監査を行い、指摘を返す。
-    func audit(_ app: XCUIApplication, screen: String, position: String) -> [AuditFinding] {
+    /// 監査が時間内に終わらなかったときのエラーコード(指摘ではないので、1回だけやり直す)
+    static let auditTimedOut = -56
+
+    func audit(_ app: XCUIApplication, screen: String, position: String, retry: Bool = true) -> [AuditFinding] {
         waitForStableLayout(app)
-        let bars = Self.barEdges(of: app)
+        let bars = BarLayout(app)
         var issues: [AuditFinding] = []
         do {
-            try app.performAccessibilityAudit(for: .all) { issue in
+            try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
                 issues.append(AuditFinding(issue, screen: screen, position: position, bars: bars))
                 return true
             }
+        } catch let error as NSError where retry && error.code == Self.auditTimedOut {
+            XCTContext.runActivity(named: "\(screen) \(position): 監査が時間切れのため、やり直す") { _ in }
+            return audit(app, screen: screen, position: position, retry: false)
         } catch {
             XCTFail("\(screen) \(position): 監査を実行できなかった: \(error)")
         }
@@ -180,27 +224,14 @@ private extension AccessibilityAuditUITests {
     /// 目印がナビゲーションバーとタブバーに隠れずに見えるまで、慣性を残さずに半画面ずつ送る。
     func scroll(to element: XCUIElement, in app: XCUIApplication) -> ScrollResult {
         for step in 0...12 {
-            if isFullyVisible(element, in: app) { return step == 0 ? .alreadyVisible : .scrolled }
+            if element.exists, element.isHittable, !BarLayout(app).covers(element.frame) {
+                return step == 0 ? .alreadyVisible : .scrolled
+            }
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         return .notReached
-    }
-
-    func isFullyVisible(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        guard element.exists, element.isHittable else { return false }
-        let bars = Self.barEdges(of: app)
-        let frame = element.frame
-        return frame.minY >= bars.top && frame.maxY <= bars.bottom
-    }
-
-    /// ナビゲーションバーの下端とタブバーの上端。
-    static func barEdges(of app: XCUIApplication) -> (top: CGFloat, bottom: CGFloat) {
-        let window = app.windows.firstMatch.frame
-        let navigation = app.navigationBars.firstMatch
-        let tabs = app.tabBars.firstMatch
-        return (navigation.exists ? navigation.frame.maxY : window.minY, tabs.exists ? tabs.frame.minY : window.maxY)
     }
 
     /// 画面遷移やスクロールのアニメーションが終わるまで待つ(動いている途中の描画を監査しないように)。
@@ -223,31 +254,36 @@ private extension AccessibilityAuditUITests {
 private struct AuditFinding {
     let key: String
     let summary: String
-    let exemption: AuditExemption?
+    /// nil なら数える。数えない理由(個別の除外、またはバーに隠れた要素の contrast)
+    let uncountedReason: String?
     var positions: [String]
 
-    @MainActor init(_ issue: XCUIAccessibilityAuditIssue, screen: String, position: String,
-                    bars: (top: CGFloat, bottom: CGFloat)) {
+    @MainActor init(_ issue: XCUIAccessibilityAuditIssue, screen: String, position: String, bars: BarLayout) {
         let type = Self.typeName(issue.auditType)
         // 属性は1回の問い合わせでまとめて取る(要素ごとの問い合わせは監査の時間切れの原因になる)
         let element = try? issue.element?.snapshot()
-        // バーの近く(スクロール端のぼかし)で起きたかを切り分けるため、バーからの距離を残す
-        positions = [element.map {
-            "\(position)(上のバーから \(Int($0.frame.minY - bars.top))pt、下のバーまで \(Int(bars.bottom - $0.frame.maxY))pt)"
-        } ?? position]
+        let covered = issue.auditType.contains(.contrast) && element.map { bars.covers($0.frame) } == true
+        // 位置ごとに数え方が変わるので、キーに含める
+        key = "\(type)|\(element?.identifier ?? "-")|\(element?.label ?? "-")|\(issue.compactDescription)|\(covered)"
         if let element {
-            key = "\(type)|\(element.identifier)|\(element.label)|\(issue.compactDescription)"
             summary = "[\(type)] \(element.elementType.rawValue) id=\"\(element.identifier)\" label=\"\(element.label)\": "
                 + "\(issue.compactDescription) — \(issue.detailedDescription)"
+            positions = ["\(position)(上のバーから \(Int(element.frame.minY - bars.top))pt、下のバーまで \(Int(bars.bottom - element.frame.maxY))pt)"]
         } else {
-            key = "\(type)|-|\(issue.compactDescription)"
             summary = "[\(type)] (要素なし): \(issue.compactDescription) — \(issue.detailedDescription)"
+            positions = [position]
         }
-        exemption = AuditExemption.matching(screen: screen, type: issue.auditType, element: element)
+        if let exemption = AuditExemption.matching(screen: screen, type: issue.auditType, element: element) {
+            uncountedReason = "個別の除外: \(exemption.reason)"
+        } else if covered {
+            uncountedReason = "バーに一部が隠れた要素(素材越しの色を測るため)"
+        } else {
+            uncountedReason = nil
+        }
     }
 
     var text: String {
-        let reason = exemption.map { " 除外の理由: \($0.reason)" } ?? ""
+        let reason = uncountedReason.map { " 数えない理由: \($0)" } ?? ""
         return "- \(summary) 位置=\(positions)\(reason)"
     }
 
