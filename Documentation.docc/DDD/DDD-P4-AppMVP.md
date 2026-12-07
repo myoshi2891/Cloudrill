@@ -237,6 +237,15 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --packag
 - 監査は2回続けて0件だった。UI テストは全件（既存20件と監査5件の計25件）成功した（iPhone 17 / iOS 27.0）。Accessibility Inspector での確認（PR の記録用）、実機 VoiceOver、視差効果を減らす設定の確認は未実施。S18 と P4 は未完了。
 - 引き継ぎは `docs/handoffs/2026-12-06-p4-s18-accessibility-audit.md`。
 
+### 継続実装: P4-S18 ダークの監査と最大文字サイズの証跡（2026-12-07）
+
+- ダークのコントラストを自動の監査に加えた。`AccessibilityAuditDarkUITests`（`AccessibilityAuditUITests` のサブクラス）が、同じ5テストをダークで contrast だけについて実行する。配色は `XCUIDevice.appearance` で起動前に設定し、テストの終わりに元へ戻す（ライトも明示して設定する）。製品の配色の修正は不要だった。
+- 監査の数え方を1つ変えた。バーの縁に接した（隙間が 1pt 未満の）要素の contrast も数えない。ダークの解説の先頭で、大きなタイトルのバーに接した「不正解」が、1pt 未満の位置の差で数えられたり数えられなかったりしたため（3回中2回失敗。同じ位置でバーの項目も指摘された）。スクロールの判定（`BarLayout.covers`）は変えていない。詳細は TST E2E-06 第3節。
+- E2E-06-06 の手動の確認の補助として、`LargestTextEvidenceUITests` を追加した。最大の文字サイズで、TST 第3節に列挙した画面の下の方の要素まで送り、スクリーンショットを添付する（合否は人が判断する）。このため、DEBUG の `UITestingConfiguration` が `-UIPreferredContentSizeCategoryName`（値は `UICTContentSizeCategory` で始まるものだけ）を受け付けるようにした。解説の出典のリンクに `explanation-reference-<n>` を付けた（見た目は変わらない）。
+- 共通部品（参照端末の判定 `UITestReferenceDevice`、`BarLayout`、`scroll(to:in:)`、`waitForStableLayout(_:)`）は `UITestSupport.swift` へ移した。
+- 検証: 数え方の変更後に、監査（ライト5・ダーク5）が2回続けて成功した。変更前の UI テスト全件は32件中31件が成功し、失敗は上のダークの解説の1件だった。スナップショット6テスト、AppComposition 14件、Presentation 143件も成功した。Inspector、実機 VoiceOver、視差効果を減らす設定の確認、E2E-06-06 の目視の判定は未実施で、S18 と P4 は未完了。
+- 引き継ぎは `docs/handoffs/2026-12-07-p4-s18-dark-audit-largest-text.md`。
+
 ---
 
 ## 3. 設計
