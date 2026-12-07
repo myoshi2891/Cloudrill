@@ -23,8 +23,8 @@ public struct ExplanationView: View {
                 } header: { Text("explanation.choices", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 if !question.references.isEmpty {
                     Section {
-                        ForEach(Array(question.references.enumerated()), id: \.offset) { _, reference in
-                            ReferenceLink(reference)
+                        ForEach(Array(question.references.enumerated()), id: \.offset) { index, reference in
+                            ReferenceLink(reference).accessibilityIdentifier("explanation-reference-\(index)")
                         }
                     } header: { Text("explanation.references", bundle: .module).studyForeground(StudyColors.secondaryText) }
                 }
