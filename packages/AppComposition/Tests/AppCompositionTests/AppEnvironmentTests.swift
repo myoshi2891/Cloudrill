@@ -285,7 +285,19 @@ import DesignSystem
         ["-advance-on-launch", "nan"], ["-advance-on-launch", "-1"], ["-content-fixture", "../escape"],
         ["-store-path", "relative"], ["-network", "online"], ["-fixed-now"], ["-unknown"],
         ["-network", "offline", "-network", "offline"], ["-store-in-memory", "-store-in-memory"],
+        ["-UIPreferredContentSizeCategoryName", "huge"], ["-UIPreferredContentSizeCategoryName"],
     ]) func invalidArgumentsAreRejected(arguments: [String]) {
         #expect(throws: UITestingConfigurationError.self) { try UITestingConfiguration(arguments: ["-ui-testing"] + arguments) }
+    }
+
+    @Test func systemContentSizeArgumentIsAccepted() throws {
+        // Arrange: UI テストが最大の文字サイズで起動するときの引数(UIKit が読む)
+        let arguments = ["-ui-testing", "-content-fixture", "test-alpha", "-store-in-memory",
+                         "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        // Act
+        let configuration = try UITestingConfiguration(arguments: arguments)
+        // Assert: ほかの設定は変わらない
+        #expect(configuration.fixture == "test-alpha")
+        #expect(configuration.storeDirectory == nil)
     }
 }

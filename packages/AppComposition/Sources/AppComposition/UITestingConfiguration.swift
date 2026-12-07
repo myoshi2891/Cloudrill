@@ -15,7 +15,9 @@ public struct UITestingConfiguration: Sendable {
         guard arguments.contains("-ui-testing") else { throw .invalidArguments }
         var values: [String: String] = [:], flags: Set<String> = []
         let boolean: Set<String> = ["-ui-testing", "-store-in-memory"]
-        let valued: Set<String> = ["-fixed-now", "-advance-on-launch", "-content-fixture", "-store-path", "-network"]
+        // -UIPreferredContentSizeCategoryName は UIKit が引数ドメインから読む文字サイズ(E2E-06-06 の証跡)。アプリは値を使わない
+        let valued: Set<String> = ["-fixed-now", "-advance-on-launch", "-content-fixture", "-store-path", "-network",
+                                   "-UIPreferredContentSizeCategoryName"]
         var index = 0
         while index < arguments.count {
             let name = arguments[index]
@@ -26,7 +28,9 @@ public struct UITestingConfiguration: Sendable {
         }
         guard let start = ISO8601DateFormatter().date(from: values["-fixed-now"] ?? "2026-11-01T09:00:00Z"),
               let advance = Double(values["-advance-on-launch"] ?? "0"), advance.isFinite, advance >= 0,
-              values["-network"] == nil || values["-network"] == "offline" else { throw .invalidArguments }
+              values["-network"] == nil || values["-network"] == "offline",
+              values["-UIPreferredContentSizeCategoryName"].map({ $0.hasPrefix("UICTContentSizeCategory") }) ?? true
+        else { throw .invalidArguments }
         let date = start.addingTimeInterval(advance)
         guard date.timeIntervalSince1970.isFinite else { throw .invalidArguments }
         self.date = date
