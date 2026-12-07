@@ -9,13 +9,30 @@ import XCTest
 ///   dynamicType と textClipped は、文字サイズを変えて調べる間に要素が画面外へ動くため結果が安定しない。
 ///   そこで自動の監査から外し、最大文字サイズのスナップショットと手動の確認(E2E-06-06)で担保する。
 /// - 位置: 先頭と、構成部品ごとの目印が隠れずに見える位置。同じ形の行の繰り返しは監査しない。
-/// - バーに一部が隠れた内容の要素の contrast は数えない。バーの半透明の素材越しの色を測るためで、添付に記録する。
+/// - バーに一部が隠れた、または縁に接した(隙間が 1pt 未満の)内容の要素の contrast は数えない。
+///   バーの半透明の素材越しの色を測るためで、添付に記録する。
 /// - 除外: `AuditExemption.all` の個別の項目だけ。要素を特定できない指摘は除外しない。
-@MainActor final class AccessibilityAuditUITests: XCTestCase {
+/// - 配色: このクラスはライトで全種類を監査する。ダークは `AccessibilityAuditDarkUITests` が contrast だけを監査する
+///   (ほかの種類は配色に依存しない)。
+@MainActor class AccessibilityAuditUITests: XCTestCase {
+    /// 監査する配色。Simulator 全体の設定なので、起動前に設定し、終わったら元に戻す。
+    class var appearance: XCUIDevice.Appearance { .light }
+    /// 自動の監査の種類(型の説明を参照)
+    class var auditTypes: XCUIAccessibilityAuditType { [.contrast, .hitRegion, .elementDetection, .sufficientElementDescription, .trait] }
+
+    private var originalAppearance: XCUIDevice.Appearance?
+
     override func setUpWithError() throws {
         // 1回の実行で、すべての画面の指摘が分かるように続行する
         continueAfterFailure = true
-        try XCTSkipUnless(AuditReferenceDevice.isCurrent, "監査は参照端末(\(AuditReferenceDevice.name) / iOS 27.0)でだけ実行する")
+        try XCTSkipUnless(UITestReferenceDevice.isCurrent, "監査は参照端末(\(UITestReferenceDevice.name) / iOS 27.0)でだけ実行する")
+        // ライトも明示して設定し、前の実行の配色が残っていても結果が変わらないようにする
+        originalAppearance = XCUIDevice.shared.appearance
+        XCUIDevice.shared.appearance = Self.appearance
+    }
+
+    override func tearDownWithError() throws {
+        if let originalAppearance { XCUIDevice.shared.appearance = originalAppearance }
     }
 
     func testHomeAudit() {
@@ -91,6 +108,12 @@ import XCTest
     }
 }
 
+/// E2E-06-05・07: ダークのコントラスト。親クラスの5テストを、ダークで contrast だけについて実行する。
+final class AccessibilityAuditDarkUITests: AccessibilityAuditUITests {
+    override class var appearance: XCUIDevice.Appearance { .dark }
+    override class var auditTypes: XCUIAccessibilityAuditType { .contrast }
+}
+
 /// 個別に除外する指摘。自前のコードで直せないシステム部品か、規格の対象外のものだけを、画面・種類・要素で指定する。
 /// 一覧は TST(E2E-06-05)と引き継ぎにも載せる。要素を特定できない指摘は除外しない。
 private struct AuditExemption {
@@ -117,57 +140,12 @@ private struct AuditExemption {
     }
 }
 
-/// スナップショットテストの `ReferenceDevice`(packages/Presentation/Tests/SnapshotTests)と同じ判定。
-/// ターゲットが違うため共有できず、ここに複製する。
-private enum AuditReferenceDevice {
-    static let name = "iPhone 17"
-    static let osVersion = (major: 27, minor: 0)
-    static var isCurrent: Bool {
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        return ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] == name
-            && version.majorVersion == osVersion.major && version.minorVersion == osVersion.minor
-    }
-}
-
-/// ナビゲーションバーとタブバーの位置と、バーにある項目の枠。
-private struct BarLayout {
-    let top: CGFloat
-    let bottom: CGFloat
-    let itemFrames: [CGRect]
-
-    @MainActor init(_ app: XCUIApplication) {
-        let window = app.windows.firstMatch.frame
-        let navigation = app.navigationBars.firstMatch
-        let tabs = app.tabBars.firstMatch
-        top = navigation.exists ? navigation.frame.maxY : window.minY
-        bottom = tabs.exists ? tabs.frame.minY : window.maxY
-        // バーの項目は1回の問い合わせでまとめて取る
-        func frames(_ bar: XCUIElement) -> [CGRect] {
-            guard bar.exists, let root = try? bar.snapshot() else { return [] }
-            var result: [CGRect] = []
-            var pending: [XCUIElementSnapshot] = [root]
-            while let node = pending.popLast() {
-                result.append(node.frame)
-                pending.append(contentsOf: node.children)
-            }
-            return result
-        }
-        itemFrames = frames(navigation) + frames(tabs)
-    }
-
-    /// 内容の要素が、バーに一部でも隠れているか(バー自身の項目は含めない)。
-    func covers(_ frame: CGRect) -> Bool {
-        !itemFrames.contains(frame) && (frame.minY < top || frame.maxY > bottom)
-    }
-}
-
 private extension AccessibilityAuditUITests {
-    /// 自動の監査の種類(型の説明を参照)
-    static let auditTypes: XCUIAccessibilityAuditType = [.contrast, .hitRegion, .elementDetection, .sufficientElementDescription, .trait]
-
     /// 先頭と、構成部品ごとの目印が隠れずに見える位置で監査する。
     /// 指摘は画面単位で重複を除き、最後に1回で失敗させる。数えない指摘は添付に残す。
+    /// ダークでは画面名の末尾に「(ダーク)」を付ける(先頭の SCR ID は変えないので、個別の除外はそのまま当たる)。
     func auditScreen(_ app: XCUIApplication, screen: String, anchors: [String]) {
+        let screen = Self.appearance == .dark ? "\(screen)(ダーク)" : screen
         var findings: [AuditFinding] = []
         func merge(_ issues: [AuditFinding]) {
             for issue in issues {
@@ -218,35 +196,15 @@ private extension AccessibilityAuditUITests {
         }
         return issues
     }
+}
 
-    enum ScrollResult { case alreadyVisible, scrolled, notReached }
-
-    /// 目印がナビゲーションバーとタブバーに隠れずに見えるまで、慣性を残さずに半画面ずつ送る。
-    func scroll(to element: XCUIElement, in app: XCUIApplication) -> ScrollResult {
-        for step in 0...12 {
-            if element.exists, element.isHittable, !BarLayout(app).covers(element.frame) {
-                return step == 0 ? .alreadyVisible : .scrolled
-            }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-        }
-        return .notReached
-    }
-
-    /// 画面遷移やスクロールのアニメーションが終わるまで待つ(動いている途中の描画を監査しないように)。
-    /// ナビゲーションバーと先頭の文字の位置が、0.3 秒の間隔で2回続けて同じなら止まったとみなす。
-    func waitForStableLayout(_ app: XCUIApplication) {
-        func frames() -> [CGRect] {
-            [app.navigationBars.firstMatch.frame] + (0..<3).map { app.staticTexts.element(boundBy: $0).frame }
-        }
-        var previous = frames()
-        for _ in 0..<10 {
-            _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: 0.3)
-            let current = frames()
-            if current == previous { return }
-            previous = current
-        }
+private extension BarLayout {
+    /// contrast を数えない要素か。バーに一部でも隠れた要素に加えて、バーの縁に接した要素(隙間が 1pt 未満)も含める。
+    /// 縁に接した要素は、バーが内容の上に重なった状態の描画を測ることがある。ダークの SCR-015 の先頭で、
+    /// 大きなタイトルのバーに接した「不正解」が、1pt 未満の位置の差で数えられたり数えられなかったりした(同じ位置でバーの項目も指摘された)。
+    /// スクロールの判定(`covers`)は変えない。
+    func coversOrTouches(_ frame: CGRect) -> Bool {
+        !itemFrames.contains(frame) && (frame.minY < top + 1 || frame.maxY > bottom - 1)
     }
 }
 
@@ -262,7 +220,7 @@ private struct AuditFinding {
         let type = Self.typeName(issue.auditType)
         // 属性は1回の問い合わせでまとめて取る(要素ごとの問い合わせは監査の時間切れの原因になる)
         let element = try? issue.element?.snapshot()
-        let covered = issue.auditType.contains(.contrast) && element.map { bars.covers($0.frame) } == true
+        let covered = issue.auditType.contains(.contrast) && element.map { bars.coversOrTouches($0.frame) } == true
         // 位置ごとに数え方が変わるので、キーに含める
         key = "\(type)|\(element?.identifier ?? "-")|\(element?.label ?? "-")|\(issue.compactDescription)|\(covered)"
         if let element {
@@ -276,7 +234,7 @@ private struct AuditFinding {
         if let exemption = AuditExemption.matching(screen: screen, type: issue.auditType, element: element) {
             uncountedReason = "個別の除外: \(exemption.reason)"
         } else if covered {
-            uncountedReason = "バーに一部が隠れた要素(素材越しの色を測るため)"
+            uncountedReason = "バーに一部が隠れた、または縁に接した要素(素材越しの色を測るため)"
         } else {
             uncountedReason = nil
         }
