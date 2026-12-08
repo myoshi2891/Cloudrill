@@ -40,15 +40,15 @@
 | FT-08-15 | オフラインの表示(E-08) | 送信が失敗する(`ReportSending` が `.offline` を返す)送信手段で報告を送る。送信手段がない場合(P4 の構成)は FT-08-14 で扱う | 「オフラインのため、あとで送信します」を表示し、キューに残す | 自動: `ReportSheetViewModelTests.offlineMessage` | 現在 | 未実施 |
 | FT-08-16 | 送信済みの報告 | 送信に成功する | キューから消える | 自動: `ReportSheetViewModelTests.sentReportLeavesQueue` | 現在 | 未実施 |
 | FT-08-17 | 報告の保存の失敗と二重送信 | キューへの保存を失敗させる。送信を続けて 2 回押す | 失敗を表示し、再試行できる。報告は 1 件だけ保存する | 自動: `ReportSheetViewModelTests.saveFailureCanRetry`、`rejectsDuplicateSubmit` | 現在 | 未実施 |
-| FT-08-18 | 進行中の模試があるときの削除 | 模試の進行中に、その試験のデータを削除する | 受験の記録と版の固定を消し、再開のバナーを出さない | 自動(追加) | 現在 | 未実施 |
+| FT-08-18 | 進行中の模試があるときの削除 | 模試の進行中に、その試験のデータを削除する | 受験の記録と版の固定を消し、再開のバナーを出さない | 自動: `SettingsViewModelTests.deleteReleasesPinsAfterData`(学習データの削除の後で、対象の試験の固定をすべて外す。全体の削除ではカタログの全試験)、`pinReleaseFailureCanRetry`、`deleteFailureDoesNotFinish`(学習データの削除に失敗したら固定を外さない)。実際のストアでの確認(再開の導線が消えることを含む)は IT-04-18 | 現在 | 未実施 |
 | FT-08-19 | 書き出しのファイルの後始末 | 書き出して共有を終える。もう一度書き出す | 古いファイルが残らない([SEC-04-06](../SEC/SEC-04-DataAtRest.md) の決定に従う) | 自動(追加) | リリース前 | 未実施 |
 | FT-08-20 | 部分的な削除の失敗 | `dataManagement.deleteAll` は成功し、`reports.removeAll` だけを失敗させる | 削除の失敗を表示し、削除の成功として扱わない(再試行できる)。学習データは削除済みなので、各画面は削除後の状態に作り直す | 自動(追加) | 現在 | 未実施 |
 
 ## 3. 既存のテストで覆われていない点
 
-- **FT-08-18**: 模試の進行中にデータを削除した場合の、版の固定の扱いを確認するテストを、テスト名からは特定できなかった。
+- **FT-08-18**: 2026-12-08 に対処した。それまでの `SettingsViewModel.confirmDelete` は、受験の記録を消しても版の固定を外していなかった(IT-04-18 で発見)。
 - **FT-08-19**: 削除のときの後始末はある。`SettingsViewModel.confirmDelete` は、学習データを消す前に `removeExportFile()` で書き出したファイルを消す。共有を終えたあとと、もう一度書き出したときに古いファイルが残らないかは未確認である(SEC-04 の未決事項 3)。
-- **FT-08-20**: 現在の `SettingsViewModel.confirmDelete` は、`reports.removeAll` が失敗すると `onDeleted` を呼ばない。学習データは消えているのに、画面(`MainTabView`)が削除前の内容のまま残る。一方で `onDeleted` を呼ぶと設定のシートが閉じ、失敗の表示も消える。失敗をどこに表示するかを決めてから(未決事項 3)、実装とテストを足す。
+- **FT-08-20**: 現在の `SettingsViewModel.confirmDelete` は、`reports.removeAll` が失敗すると `onDeleted` を呼ばない。学習データは消えているのに、画面(`MainTabView`)が削除前の内容のまま残る。一方で `onDeleted` を呼ぶと設定のシートが閉じ、失敗の表示も消える。失敗をどこに表示するかを決めてから(未決事項 3)、実装とテストを足す。2026-12-08 に追加した版の固定の解除(`pins.unpinAll`)が失敗した場合も、同じ扱いになる(`pinReleaseFailureCanRetry`)。
 - 設定画面の値の範囲(上限の最小・最大)を画面で制限しているかは、ViewModel のテスト名からは特定できなかった。負の値を 0 として扱うことは FT-05-05 で確認している。
 - 学習計画(FR-PLAN-01)、通知(FR-PLAN-03)、iCloud 同期の表示(E-10)は P6 の対象で、まだ項目にしていない。
 
