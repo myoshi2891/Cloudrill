@@ -53,6 +53,9 @@ public enum DataDeletionScope: Equatable, Sendable {
     private let settings: any SettingsRepository
     private let dataManagement: any DataManagementRepository
     private let reports: any ReportQueue
+    private let pins: any PackPinning
+    /// 全体の削除で版の固定を外す試験(カタログの全試験)
+    private let allExamIDs: [ExamID]
     private let time: any TimeSource
     private let exportDirectory: URL
     private let timeZone: TimeZone
@@ -61,10 +64,12 @@ public enum DataDeletionScope: Equatable, Sendable {
 
     public init(examID: ExamID, examName: String, vendors: [Vendor], appVersion: String,
                 settings: any SettingsRepository, dataManagement: any DataManagementRepository, reports: any ReportQueue,
+                pins: any PackPinning, allExamIDs: [ExamID],
                 time: any TimeSource, exportDirectory: URL = FileManager.default.temporaryDirectory, timeZone: TimeZone = .current,
                 onDeleted: @escaping @MainActor (ExamID?) async -> Void) {
         self.examID = examID; self.examName = examName; self.vendors = vendors; self.appVersion = appVersion
-        self.settings = settings; self.dataManagement = dataManagement; self.reports = reports; self.time = time
+        self.settings = settings; self.dataManagement = dataManagement; self.reports = reports
+        self.pins = pins; self.allExamIDs = allExamIDs; self.time = time
         self.exportDirectory = exportDirectory; self.timeZone = timeZone; self.onDeleted = onDeleted
     }
 
@@ -188,7 +193,7 @@ public enum DataDeletionScope: Equatable, Sendable {
     }
     public func cancelDelete() { pendingDeletion = nil }
 
-    /// 確認ダイアログで確定したときだけ呼ぶ。誤り報告のキューも同じ範囲を削除する。
+    /// 確認ダイアログで確定したときだけ呼ぶ。誤り報告のキューも同じ範囲を削除し、受験が固定していた版も解放する。
     /// ダイアログを閉じる処理(`cancelDelete`)が先に走るため、範囲は確定ボタンから受け取る。
     public func confirmDelete(_ scope: DataDeletionScope) async {
         guard !isBusy else { return }
@@ -201,6 +206,7 @@ public enum DataDeletionScope: Equatable, Sendable {
             isDeleting = false
         }
         let target: ExamID? = scope == .exam ? examID : nil
+        let released = scope == .exam ? [examID] : Set(allExamIDs + [examID]).sorted { $0.rawValue < $1.rawValue }
         do {
             // 書き出したファイルは全試験のデータを含むので、試験を指定した削除でも消す。
             // 前に開いたシートが書き出したファイルも、このインスタンスは参照を持たないので、名前の形で探して消す。
@@ -209,6 +215,10 @@ public enum DataDeletionScope: Equatable, Sendable {
             try removeOutstandingExports()
             try await dataManagement.deleteAll(examID: target)
             try await reports.removeAll(examID: target)
+            // 受験の記録を消してから固定を外す(破棄の abandon → unpin と同じ順)。先に外すと、学習データの削除に
+            // 失敗したとき、残った提出済みの受験が参照する版を不要な版として消しうる。
+            // 解除だけ失敗しても、もう一度確定すれば削除(同じ結果になる)と解除をやり直せる
+            for id in released { try await pins.unpinAll(for: id) }
         } catch {
             self.error = String(localized: "settings.deleteFailed", bundle: .module)
             return

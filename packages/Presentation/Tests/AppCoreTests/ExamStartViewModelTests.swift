@@ -147,6 +147,13 @@ actor TestPins: PackPinning {
         if retainFails { throw .storage("test") }; retained = attemptID
     }
     func unpin(attemptID: UUID, for examID: ExamID) throws(ContentError) { if unpinFails { throw .storage("test") }; pinned = nil }
+    /// 固定をすべて外した試験(呼ばれた順)
+    var unpinnedAll: [ExamID] = []
+    var unpinAllFails = false
+    func failUnpinAll(_ value: Bool) { unpinAllFails = value }
+    func unpinAll(for examID: ExamID) throws(ContentError) {
+        if unpinAllFails { throw .storage("test") }; unpinnedAll.append(examID)
+    }
 }
 actor StartAttempts: ExamAttemptRepository {
     var current: AttemptSnapshot?

@@ -15,18 +15,20 @@ import StudyModels
         let data: DataManagementSpy
         let reports: ReportRemovalSpy
         let deleted: DeletedSpy
+        let pins: TestPins
         let directory: URL
     }
 
     private func harness(settings: SettingsStore = SettingsStore(), data: DataManagementSpy = DataManagementSpy(),
-                         vendors: [Vendor] = []) -> Harness {
-        let reports = ReportRemovalSpy(), deleted = DeletedSpy()
+                         vendors: [Vendor] = [], allExamIDs: [ExamID] = ["test-beta", "test-alpha"]) -> Harness {
+        let reports = ReportRemovalSpy(), deleted = DeletedSpy(), pins = TestPins()
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let model = SettingsViewModel(examID: "test-alpha", examName: "ALPHA", vendors: vendors, appVersion: "1.0.0",
-            settings: settings, dataManagement: data, reports: reports, time: FixedTimeSource(SelectionFixtures.now),
-            exportDirectory: directory, timeZone: TimeZone(identifier: "UTC")!,
+            settings: settings, dataManagement: data, reports: reports, pins: pins, allExamIDs: allExamIDs,
+            time: FixedTimeSource(SelectionFixtures.now), exportDirectory: directory, timeZone: TimeZone(identifier: "UTC")!,
             onDeleted: { examID in deleted.calls.append(examID) })
-        return Harness(model: model, settings: settings, data: data, reports: reports, deleted: deleted, directory: directory)
+        return Harness(model: model, settings: settings, data: data, reports: reports, deleted: deleted, pins: pins,
+                       directory: directory)
     }
 
     @Test func editsExamPreference() async throws {
@@ -173,8 +175,8 @@ import StudyModels
         await data.watch(file)
         let reports = ReportRemovalSpy(), deleted = DeletedSpy()
         let current = SettingsViewModel(examID: "test-alpha", examName: "ALPHA", vendors: [], appVersion: "1.0.0",
-            settings: SettingsStore(), dataManagement: data, reports: reports, time: FixedTimeSource(SelectionFixtures.now),
-            exportDirectory: earlier.directory, timeZone: TimeZone(identifier: "UTC")!,
+            settings: SettingsStore(), dataManagement: data, reports: reports, pins: TestPins(), allExamIDs: ["test-alpha"],
+            time: FixedTimeSource(SelectionFixtures.now), exportDirectory: earlier.directory, timeZone: TimeZone(identifier: "UTC")!,
             onDeleted: { examID in deleted.calls.append(examID) })
         // Act: 新しく開いたシートで削除を確定する
         await current.confirmDelete(.all)
@@ -194,7 +196,7 @@ import StudyModels
         while await !earlier.data.isExportHeld { await Task.yield() }
         let current = SettingsViewModel(examID: "test-alpha", examName: "ALPHA", vendors: [], appVersion: "1.0.0",
             settings: SettingsStore(), dataManagement: DataManagementSpy(), reports: ReportRemovalSpy(),
-            time: FixedTimeSource(SelectionFixtures.now), exportDirectory: earlier.directory,
+            pins: TestPins(), allExamIDs: ["test-alpha"], time: FixedTimeSource(SelectionFixtures.now), exportDirectory: earlier.directory,
             timeZone: TimeZone(identifier: "UTC")!, onDeleted: { _ in })
         // Act: 2 つ目のシートで削除を最後まで終えて(削除中ではない状態に戻って)から、書き出しを再開する
         await current.confirmDelete(.all)
@@ -243,7 +245,48 @@ import StudyModels
         await h.model.confirmDelete(.all)
         #expect(h.deleted.calls.isEmpty)
         #expect(await h.reports.removedScopes.isEmpty)
+        // 受験の記録が残っているので、版の固定も外さない(FT-08-18)
+        #expect(await h.pins.unpinnedAll.isEmpty)
         #expect(h.model.error == "データを削除できませんでした。もう一度お試しください")
+    }
+
+    @Test(arguments: [
+        (DataDeletionScope.exam, ["test-beta", "test-alpha"] as [ExamID], ["test-alpha"] as [ExamID]),
+        (.all, ["test-beta", "test-alpha"], ["test-alpha", "test-beta"]),
+        // 選択中の試験は、渡された一覧になくても対象にする
+        (.all, ["test-beta"], ["test-alpha", "test-beta"]),
+    ]) func deleteReleasesPinsAfterData(scope: DataDeletionScope, allExamIDs: [ExamID], expected: [ExamID]) async throws {
+        // Arrange: 進行中・提出済みの受験が版を固定している(FT-08-18)
+        let h = harness(allExamIDs: allExamIDs)
+        h.model.requestDelete(scope)
+        // Act
+        await h.model.confirmDelete(scope)
+        // Assert: 学習データの削除の後で、対象の試験の固定をすべて外す(ID 順、重複なし)
+        #expect(h.model.error == nil)
+        #expect(await h.data.deletedScopes.count == 1)
+        #expect(await h.pins.unpinnedAll == expected)
+        #expect(h.deleted.calls.count == 1)
+    }
+
+    @Test func pinReleaseFailureCanRetry() async throws {
+        // Arrange: 固定の解除だけが失敗する
+        let h = harness()
+        await h.pins.failUnpinAll(true)
+        // Act
+        await h.model.confirmDelete(.exam)
+        // Assert: 削除の失敗として表示し、完了の処理を呼ばない
+        #expect(h.model.error == "データを削除できませんでした。もう一度お試しください")
+        #expect(await h.data.deletedScopes == ["test-alpha"])
+        #expect(await h.pins.unpinnedAll.isEmpty)
+        #expect(h.deleted.calls.isEmpty)
+        // Act: 解除できる状態に戻して、もう一度確定する
+        await h.pins.failUnpinAll(false)
+        await h.model.confirmDelete(.exam)
+        // Assert: 削除は繰り返しても結果が同じで、固定も外れて完了する
+        #expect(h.model.error == nil)
+        #expect(await h.data.deletedScopes == ["test-alpha", "test-alpha"])
+        #expect(await h.pins.unpinnedAll == ["test-alpha"])
+        #expect(h.deleted.calls == ["test-alpha"])
     }
 
     @Test func aboutShowsNotices() async throws {

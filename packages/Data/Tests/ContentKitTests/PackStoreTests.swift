@@ -143,6 +143,41 @@ struct PackStoreTests {
         try await store.unpin(attemptID: attempts[1], for: "test-alpha")
         #expect(try await store.state(for: "test-alpha").retained == [attempts[2]])
     }
+    @Test func unpinAllReleasesOnlyThatExam() async throws {
+        // Arrange: test-alpha は提出済み(保持)と進行中の2件、test-beta は1件の固定を持つ
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        let (submitted, running, other) = (UUID(), UUID(), UUID())
+        for version in ["1.0.0", "1.1.0", "1.2.0"] { try await install(store, root: root, version: version) }
+        try await store.activate(.init(source: .installed, version: "1.2.0"), for: "test-alpha")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: submitted)
+        try await store.retain(attemptID: submitted, for: "test-alpha")
+        try await store.pin("1.1.0", for: "test-alpha", attemptID: running)
+        try await install(store, root: root, version: "1.0.0", exam: "test-beta")
+        try await store.pin("1.0.0", for: "test-beta", attemptID: other)
+        // Act: test-alpha の学習データを削除した後に呼ぶ
+        try await store.unpinAll(for: "test-alpha")
+        try await store.garbageCollect(for: "test-alpha")
+        // Assert: test-alpha の固定と保持だけが外れ、固定していた版を消せる
+        let alpha = try await PackStore(root: root).state(for: "test-alpha")
+        #expect(alpha.pins.isEmpty && alpha.retained.isEmpty)
+        #expect(alpha.current == .init(source: .installed, version: "1.2.0"))
+        let versions = root.appending(path: "test-alpha/versions")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: versions.path).sorted() == ["1.2.0"])
+        #expect(try await store.state(for: "test-beta").pins == [other: "1.0.0"])
+    }
+    @Test func unpinAllWithoutStateWritesNothing() async throws {
+        // Arrange: 一度も版を扱っていない試験(全体の削除では、カタログの全試験に呼ぶ)
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        // Act
+        try await store.unpinAll(for: "test-beta")
+        // Assert: 状態ファイルを作らない
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "test-beta/state.json").path))
+        #expect(try await store.state(for: "test-beta") == PackState())
+    }
     @Test func stateWithoutRetainedDecodes() throws {
         let id = UUID()
         let state = try JSONDecoder().decode(PackState.self, from: Data("{\"pins\":{\"\(id.uuidString)\":\"1.0.0\"}}".utf8))

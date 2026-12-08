@@ -100,6 +100,15 @@ public actor PackStore: PackPinning {
         state.retained.removeAll { $0 == attemptID }
         try file.write(state)
     }
+    /// 外す固定がなければ書かない(全体の削除では、版を扱ったことのない試験にも呼ばれる)。
+    public func unpinAll(for examID: ExamID) throws(ContentError) {
+        let file = try stateFile(examID)
+        var state = try file.read()
+        guard !state.pins.isEmpty || !state.retained.isEmpty else { return }
+        state.pins.removeAll()
+        state.retained.removeAll()
+        try file.write(state)
+    }
     /// 同梱版を staging に複製し、manifest の一致を確認してから install する。失敗時は staging を残さない。
     private func installBundled(_ version: String, for examID: ExamID) throws(ContentError) {
         guard let bundledRoot else { throw .storage("version is not available") }

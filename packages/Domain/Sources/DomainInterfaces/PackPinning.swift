@@ -7,4 +7,6 @@ public protocol PackPinning: Sendable {
     /// 提出済みの受験の固定を、結果・解説を開くための保持へ移す。保持件数を超えた古い受験の固定は外れる。
     func retain(attemptID: UUID, for examID: ExamID) async throws(ContentError)
     func unpin(attemptID: UUID, for examID: ExamID) async throws(ContentError)
+    /// 学習データを削除した試験の固定と保持を、すべて外す。受験の記録を消した後に呼ぶ。
+    func unpinAll(for examID: ExamID) async throws(ContentError)
 }
