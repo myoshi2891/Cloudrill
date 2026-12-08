@@ -246,6 +246,14 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --packag
 - 検証: 数え方の変更後に、監査（ライト5・ダーク5）が2回続けて成功した。変更前の UI テスト全件は32件中31件が成功し、失敗は上のダークの解説の1件だった。スナップショット6テスト、AppComposition 14件、Presentation 143件も成功した。Inspector、実機 VoiceOver、視差効果を減らす設定の確認、E2E-06-06 の目視の判定は未実施で、S18 と P4 は未完了。
 - 引き継ぎは `docs/handoffs/2026-12-07-p4-s18-dark-audit-largest-text.md`。
 
+### 継続実装: IT-04 機能間の結合テストと削除時の固定解除（2026-12-08）
+
+- S18 の残作業は手動・実機・GUI だけのため、利用者の選択で、TST IT-04 の「自動(追加)」6件（IT-04-11、15〜19）を `packages/AppComposition/Tests/AppCompositionTests/CrossFeatureTests.swift` に追加した。実際のパック・ディスクのストア・ViewModel をつなぎ、提出済みの受験を受験時の版で開くこと、誤答のカードがデッキとホームに届くこと、模試と練習の解答が分析と弱点に届くこと、設定が次の出題にだけ効くこと、削除で画面と版の固定が消えること、試験ごとにデータが分かれることを確かめる。TST IT-04 の未決事項 No.2 はこの形に決めた。
+- IT-04-18 で、設定からのデータの削除が `PackStore` の固定と保持（`pins`・`retained`）を残す不具合を見つけた（固定の残った版は消せない）。`DomainInterfaces.PackPinning` に `unpinAll(for:)` を加え、`PackStore` に実装した（外すものがなければ書かない）。`SettingsViewModel` は `pins` と `allExamIDs` を受け取り、学習データと報告のキューを消した後で、対象の試験（全体の削除ではカタログの全試験と選択中の試験）の固定を外す。`AppRootView` は `dependencies.pins` と `context.catalog` の試験 ID を渡す（利用者の承認による既存 API の変更）。
+- IT-04-15 の期待結果（提出直後にホームの復習期限に入る）は、本節 S05 の「新規を除く」と合わなかったため、TST を設計に合わせて直した（Easy で評価し、期限の後に数える）。
+- 検証: 製品の変更前に IT-04-18 だけが固定の検証で失敗することを確認した（Red）。変更後、AppComposition 20件（2回）、Presentation 145件、Data 56件・91件、DomainModels 40件、Domain の行カバレッジ 95.41%、スナップショット6件、Release ビルドが成功した。設定からの削除の UI テスト（`testSettingsShuffleAndDeleteExamDataOffline`）は、作業ツリーで4回中2回失敗した。変更前の HEAD は4回、同じ環境で差分を当てたものは6回、すべて成功した。シートが閉じる途中でタップできるかを確かめる、既存の競合（202行）と判断した（詳細は引き継ぎ）。S18 と P4 は未完了のまま。
+- 引き継ぎは `docs/handoffs/2026-12-08-it04-cross-feature-tests.md`。
+
 ---
 
 ## 3. 設計
@@ -791,6 +799,7 @@ public enum Route: Hashable, Sendable {
 | `shuffleSetting` | シャッフルを ON にする | 以後に開始する模試に反映される(進行中の模試は変わらない) |
 | `exportData` | 「データを書き出す」 | `DataManagementRepository.export` の結果を、共有シートに渡すファイルとして作る |
 | `deleteRequiresConfirmation` | 「すべて削除」 | 確認ダイアログを出し、確定したときだけ `deleteAll` を呼ぶ |
+| `deleteReleasesPinsAfterData` | 試験・全体のデータを削除する | 学習データと報告のキューを消した後で、対象の試験(全体ではカタログの全試験)の版の固定を `PackPinning.unpinAll` ですべて外す。学習データの削除に失敗したら外さない。解除だけ失敗したら削除の失敗を表示し、再実行で完了する(2026-12-08 に追加。FT-08-18) |
 | `aboutShowsNotices` | 「このアプリについて」 | 全ベンダーの `trademarkNotice` と、「非公式」「合格を保証するものではありません」の文言(LG-04、LG-05) |
 
 **Green**: ViewModel と View を実装する。
