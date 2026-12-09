@@ -61,6 +61,9 @@ public enum DataDeletionScope: Equatable, Sendable {
     private let timeZone: TimeZone
     private let onDeleted: @MainActor (ExamID?) async -> Void
     private var savedPreference: ExamPreference = .default
+    /// 学習データは消えたが、後片付け(報告のキュー・版の固定)に失敗して、画面の作り直しを待っている範囲(FT-08-20)
+    private var pendingRefresh: DataDeletionScope?
+    private var isDismissed = false
 
     public init(examID: ExamID, examName: String, vendors: [Vendor], appVersion: String,
                 settings: any SettingsRepository, dataManagement: any DataManagementRepository, reports: any ReportQueue,
@@ -205,8 +208,9 @@ public enum DataDeletionScope: Equatable, Sendable {
             ExportDeletionGuard.endDeletion(exportDirectory)
             isDeleting = false
         }
+        // 全体の削除の後片付けが残っていれば、試験の削除も全体の削除としてやり直す(学習データはすでに全体が消えている)
+        let scope: DataDeletionScope = pendingRefresh == .all ? .all : scope
         let target: ExamID? = scope == .exam ? examID : nil
-        let released = scope == .exam ? [examID] : Set(allExamIDs + [examID]).sorted { $0.rawValue < $1.rawValue }
         do {
             // 書き出したファイルは全試験のデータを含むので、試験を指定した削除でも消す。
             // 前に開いたシートが書き出したファイルも、このインスタンスは参照を持たないので、名前の形で探して消す。
@@ -214,17 +218,47 @@ public enum DataDeletionScope: Equatable, Sendable {
             try removeExportFile()
             try removeOutstandingExports()
             try await dataManagement.deleteAll(examID: target)
-            try await reports.removeAll(examID: target)
-            // 受験の記録を消してから固定を外す(破棄の abandon → unpin と同じ順)。先に外すと、学習データの削除に
-            // 失敗したとき、残った提出済みの受験が参照する版を不要な版として消しうる。
-            // 解除だけ失敗しても、もう一度確定すれば削除(同じ結果になる)と解除をやり直せる
-            for id in released { try await pins.unpinAll(for: id) }
         } catch {
             self.error = String(localized: "settings.deleteFailed", bundle: .module)
             return
         }
+        // 学習データは消えたので、この後の後片付けが失敗しても画面は作り直す(FT-08-20)
+        pendingRefresh = scope
+        do {
+            try await reports.removeAll(examID: target)
+            // 受験の記録を消してから固定を外す(破棄の abandon → unpin と同じ順)。先に外すと、学習データの削除に
+            // 失敗したとき、残った提出済みの受験が参照する版を不要な版として消しうる
+            for id in try await releasedExamIDs(scope) { try await pins.unpinAll(for: id) }
+        } catch {
+            // 削除の失敗として表示し、シートは開いたままにする。もう一度確定すれば、削除(同じ結果になる)と
+            // 後片付けをやり直せる。画面の作り直しは、やり直しの成功時か、シートを閉じたとき(`didDismiss`)に行う
+            self.error = String(localized: "settings.deleteFailed", bundle: .module)
+            if isDismissed { await refreshAfterDeletion() }
+            return
+        }
         error = nil
-        await onDeleted(target)
+        await refreshAfterDeletion()
+    }
+
+    /// シートが閉じたときに呼ぶ。学習データの削除だけが成功していれば、ここで画面を作り直す(FT-08-20)。
+    public func didDismiss() async {
+        isDismissed = true
+        await refreshAfterDeletion()
+    }
+
+    private func refreshAfterDeletion() async {
+        guard let scope = pendingRefresh else { return }
+        // 作り直しでシートが閉じ、`didDismiss` がもう一度呼ばれても二重に作り直さないよう、先に外す
+        pendingRefresh = nil
+        await onDeleted(scope == .exam ? examID : nil)
+    }
+
+    /// 固定を外す試験。試験の削除では選択中の試験だけ。全体の削除ではカタログの全試験と選択中の試験に加え、
+    /// カタログから外れた試験の固定も残さないよう、保存先に固定が残っている試験も含める(ID 順、重複なし)
+    private func releasedExamIDs(_ scope: DataDeletionScope) async throws(ContentError) -> [ExamID] {
+        guard scope == .all else { return [examID] }
+        let persisted = try await pins.pinnedExamIDs()
+        return Set(allExamIDs + [examID]).union(persisted).sorted { $0.rawValue < $1.rawValue }
     }
 
     /// 書き出し先にある、このアプリの書き出しファイル(`cloudrill-export-*.json`)をすべて消す。

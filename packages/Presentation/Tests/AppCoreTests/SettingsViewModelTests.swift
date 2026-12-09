@@ -248,16 +248,25 @@ import StudyModels
         // 受験の記録が残っているので、版の固定も外さない(FT-08-18)
         #expect(await h.pins.unpinnedAll.isEmpty)
         #expect(h.model.error == "データを削除できませんでした。もう一度お試しください")
+        // 学習データは残っているので、シートを閉じても画面を作り直さない
+        await h.model.didDismiss()
+        #expect(h.deleted.calls.isEmpty)
     }
 
     @Test(arguments: [
-        (DataDeletionScope.exam, ["test-beta", "test-alpha"] as [ExamID], ["test-alpha"] as [ExamID]),
-        (.all, ["test-beta", "test-alpha"], ["test-alpha", "test-beta"]),
+        (DataDeletionScope.exam, ["test-beta", "test-alpha"] as [ExamID], [] as [ExamID], ["test-alpha"] as [ExamID]),
+        // 試験の削除では、保存先に残るほかの試験の固定は外さない
+        (.exam, ["test-beta", "test-alpha"], ["retired-exam"], ["test-alpha"]),
+        (.all, ["test-beta", "test-alpha"], [], ["test-alpha", "test-beta"]),
         // 選択中の試験は、渡された一覧になくても対象にする
-        (.all, ["test-beta"], ["test-alpha", "test-beta"]),
-    ]) func deleteReleasesPinsAfterData(scope: DataDeletionScope, allExamIDs: [ExamID], expected: [ExamID]) async throws {
+        (.all, ["test-beta"], [], ["test-alpha", "test-beta"]),
+        // カタログから外れた試験も、保存先に固定が残っていれば対象にする
+        (.all, ["test-beta", "test-alpha"], ["retired-exam", "test-beta"], ["retired-exam", "test-alpha", "test-beta"]),
+    ]) func deleteReleasesPinsAfterData(scope: DataDeletionScope, allExamIDs: [ExamID], persisted: [ExamID],
+                                        expected: [ExamID]) async throws {
         // Arrange: 進行中・提出済みの受験が版を固定している(FT-08-18)
         let h = harness(allExamIDs: allExamIDs)
+        await h.pins.setPersistedPinned(Set(persisted))
         h.model.requestDelete(scope)
         // Act
         await h.model.confirmDelete(scope)
@@ -274,7 +283,7 @@ import StudyModels
         await h.pins.failUnpinAll(true)
         // Act
         await h.model.confirmDelete(.exam)
-        // Assert: 削除の失敗として表示し、完了の処理を呼ばない
+        // Assert: 削除の失敗として表示し、シートを開いたまま(画面の作り直しはまだ呼ばない)
         #expect(h.model.error == "データを削除できませんでした。もう一度お試しください")
         #expect(await h.data.deletedScopes == ["test-alpha"])
         #expect(await h.pins.unpinnedAll.isEmpty)
@@ -286,6 +295,58 @@ import StudyModels
         #expect(h.model.error == nil)
         #expect(await h.data.deletedScopes == ["test-alpha", "test-alpha"])
         #expect(await h.pins.unpinnedAll == ["test-alpha"])
+        #expect(h.deleted.calls == ["test-alpha"])
+        // Act: 作り直しでシートが閉じる
+        await h.model.didDismiss()
+        // Assert: 二重に作り直さない
+        #expect(h.deleted.calls == ["test-alpha"])
+    }
+
+    @Test(arguments: SettingsCleanupFailure.allCases)
+    func partialDeletionRefreshesOnDismiss(failure: SettingsCleanupFailure) async throws {
+        // Arrange: 学習データの削除は成功し、後片付け(報告のキューか版の固定)だけが失敗する(FT-08-20)
+        let h = harness()
+        switch failure {
+        case .reports: await h.reports.failRemoveAll(true)
+        case .pins: await h.pins.failUnpinAll(true)
+        }
+        // Act
+        await h.model.confirmDelete(.exam)
+        // Assert: 失敗を表示し、再試行できるようシートは開いたまま
+        #expect(h.model.error == "データを削除できませんでした。もう一度お試しください")
+        #expect(await h.data.deletedScopes == ["test-alpha"])
+        #expect(h.deleted.calls.isEmpty)
+        // Act: 再試行せずにシートを閉じる
+        await h.model.didDismiss()
+        await h.model.didDismiss()
+        // Assert: 学習データは消えているので、画面を一度だけ作り直す
+        #expect(h.deleted.calls == ["test-alpha"])
+    }
+
+    @Test func partialAllDeletionRetriesAsAll() async throws {
+        // Arrange: 全体の削除で、版の固定の解除だけが失敗した
+        let h = harness()
+        await h.pins.failUnpinAll(true)
+        await h.model.confirmDelete(.all)
+        await h.pins.failUnpinAll(false)
+        // Act: 試験の削除で再試行する
+        await h.model.confirmDelete(.exam)
+        // Assert: 残っている全体の後片付けをやり直し、全体の削除として作り直す(選択中の試験の設定も消えている)
+        #expect(h.model.error == nil)
+        #expect(await h.data.deletedScopes == [nil, nil])
+        #expect(await h.reports.removedScopes == [nil, nil])
+        #expect(await h.pins.unpinnedAll == ["test-alpha", "test-beta"])
+        #expect(h.deleted.calls == [nil])
+    }
+
+    @Test func partialDeletionAfterDismissRefreshesImmediately() async throws {
+        // Arrange: 削除の途中でシートが閉じた(閉じるボタンもスワイプも、削除中に無効にしていない)
+        let h = harness()
+        await h.pins.failUnpinAll(true)
+        await h.model.didDismiss()
+        // Act
+        await h.model.confirmDelete(.exam)
+        // Assert: 失敗を見せる画面がないので、待たずに作り直す
         #expect(h.deleted.calls == ["test-alpha"])
     }
 
@@ -359,10 +420,18 @@ private actor DataManagementSpy: DataManagementRepository {
 
 private actor ReportRemovalSpy: ReportQueue {
     private(set) var removedScopes: [ExamID?] = []
+    private var failRemoval = false
+    func failRemoveAll(_ value: Bool) { failRemoval = value }
     func enqueue(_ entry: PendingReportEntry) throws(PersistenceError) {}
     func pending(examID: ExamID?) throws(PersistenceError) -> [PendingReportEntry] { [] }
     func remove(ids: Set<UUID>) throws(PersistenceError) {}
-    func removeAll(examID: ExamID?) throws(PersistenceError) { removedScopes.append(examID) }
+    func removeAll(examID: ExamID?) throws(PersistenceError) {
+        guard !failRemoval else { throw .saveFailed("test") }
+        removedScopes.append(examID)
+    }
 }
+
+/// 学習データの削除の後で失敗させる後片付け(FT-08-20)
+enum SettingsCleanupFailure: Sendable, CaseIterable { case reports, pins }
 
 @MainActor private final class DeletedSpy { var calls: [ExamID?] = [] }

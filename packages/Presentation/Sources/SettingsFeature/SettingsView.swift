@@ -46,6 +46,8 @@ public struct SettingsView: View {
                 Button(role: .cancel) { model.cancelDelete() } label: { Text("settings.cancel", bundle: .module) }
             } message: { _ in Text("settings.delete.message", bundle: .module) }
         }
+        // 閉じるボタンとスワイプのどちらで閉じても、削除済みの学習データを画面に残さない
+        .onDisappear { Task { await model.didDismiss() } }
     }
 
     private var studySection: some View {

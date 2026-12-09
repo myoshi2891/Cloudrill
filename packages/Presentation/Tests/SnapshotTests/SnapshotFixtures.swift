@@ -170,5 +170,6 @@ struct SnapshotPins: PackPinning {
     func retain(attemptID: UUID, for examID: ExamID) async throws(ContentError) {}
     func unpin(attemptID: UUID, for examID: ExamID) async throws(ContentError) {}
     func unpinAll(for examID: ExamID) async throws(ContentError) {}
+    func pinnedExamIDs() async throws(ContentError) -> Set<ExamID> { [] }
 }
 #endif
