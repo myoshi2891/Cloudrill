@@ -16,8 +16,9 @@ public actor PackStore: PackPinning {
         self.retainedLimit = max(0, retainedLimit)
         self.fileManager = fileManager
     }
+    private static let examIDPattern = #"\A[a-z0-9]+(?:-[a-z0-9]+)*\z"#
     private func examPath(_ exam: ExamID, _ suffix: String = "") throws(ContentError) -> URL {
-        guard exam.rawValue.range(of: #"\A[a-z0-9]+(?:-[a-z0-9]+)*\z"#, options: .regularExpression) != nil else {
+        guard exam.rawValue.range(of: Self.examIDPattern, options: .regularExpression) != nil else {
             throw .storage("invalid exam ID")
         }
         var url = root
@@ -108,6 +109,27 @@ public actor PackStore: PackPinning {
         state.pins.removeAll()
         state.retained.removeAll()
         try file.write(state)
+    }
+    /// 保存先の試験のうち、固定か保持が残っているもの。カタログから外れた試験も含む。
+    /// 試験 ID の形でない名前・シンボリックリンク・ディレクトリでないものは飛ばす。保存先が無ければ空。
+    public func pinnedExamIDs() throws(ContentError) -> Set<ExamID> {
+        let names: [String]
+        do {
+            names = try fileManager.contentsOfDirectory(atPath: root.path(percentEncoded: false))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return []
+        } catch {
+            throw .storage("pack store listing failed: \(error)")
+        }
+        var result: Set<ExamID> = []
+        for name in names where name.range(of: Self.examIDPattern, options: .regularExpression) != nil {
+            let values = try? root.appending(path: name).resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+            guard values?.isSymbolicLink == false, values?.isDirectory == true else { continue }
+            let examID = ExamID(rawValue: name)
+            let state = try state(for: examID)
+            if !state.pins.isEmpty || !state.retained.isEmpty { result.insert(examID) }
+        }
+        return result
     }
     /// 同梱版を staging に複製し、manifest の一致を確認してから install する。失敗時は staging を残さない。
     private func installBundled(_ version: String, for examID: ExamID) throws(ContentError) {

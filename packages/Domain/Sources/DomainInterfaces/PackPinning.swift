@@ -9,4 +9,6 @@ public protocol PackPinning: Sendable {
     func unpin(attemptID: UUID, for examID: ExamID) async throws(ContentError)
     /// 学習データを削除した試験の固定と保持を、すべて外す。受験の記録を消した後に呼ぶ。
     func unpinAll(for examID: ExamID) async throws(ContentError)
+    /// 固定か保持が残っている試験(保存先の状態から求める)。カタログから外れた試験も含む。全体の削除で使う。
+    func pinnedExamIDs() async throws(ContentError) -> Set<ExamID>
 }

@@ -178,6 +178,35 @@ struct PackStoreTests {
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: "test-beta/state.json").path))
         #expect(try await store.state(for: "test-beta") == PackState())
     }
+    @Test func pinnedExamIDsListsExamsWithPinsOrRetained() async throws {
+        // Arrange: retired-exam はカタログにない試験(保持だけが残る)。test-beta は固定を外した。test-gamma は版だけを持つ
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        let (running, submitted, released) = (UUID(), UUID(), UUID())
+        try await install(store, root: root, version: "1.0.0")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: running)
+        try await install(store, root: root, version: "1.0.0", exam: "retired-exam")
+        try await store.pin("1.0.0", for: "retired-exam", attemptID: submitted)
+        try await store.retain(attemptID: submitted, for: "retired-exam")
+        try await install(store, root: root, version: "1.0.0", exam: "test-beta")
+        try await store.pin("1.0.0", for: "test-beta", attemptID: released)
+        try await store.unpinAll(for: "test-beta")
+        try await install(store, root: root, version: "1.0.0", exam: "test-gamma")
+        // 試験 ID の形でない名前とファイルは飛ばす
+        try FileManager.default.createDirectory(at: root.appending(path: "Not_An_Exam"), withIntermediateDirectories: true)
+        try Data().write(to: root.appending(path: ".DS_Store"))
+        // Act
+        let pinned = try await store.pinnedExamIDs()
+        // Assert
+        #expect(pinned == ["test-alpha", "retired-exam"])
+    }
+    @Test func pinnedExamIDsWithoutStoreIsEmpty() async throws {
+        // Arrange: 保存先がまだ無い(temporary はディレクトリを作らない)
+        let root = PackFixtures.temporary()
+        // Act / Assert
+        #expect(try await PackStore(root: root).pinnedExamIDs().isEmpty)
+    }
     @Test func stateWithoutRetainedDecodes() throws {
         let id = UUID()
         let state = try JSONDecoder().decode(PackState.self, from: Data("{\"pins\":{\"\(id.uuidString)\":\"1.0.0\"}}".utf8))
