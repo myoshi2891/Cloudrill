@@ -32,6 +32,7 @@ public struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button { dismiss() } label: { Text("settings.close", bundle: .module) }
+                        .disabled(model.isDeleting)
                         .accessibilityIdentifier("settings-close")
                 }
             }
@@ -46,6 +47,8 @@ public struct SettingsView: View {
                 Button(role: .cancel) { model.cancelDelete() } label: { Text("settings.cancel", bundle: .module) }
             } message: { _ in Text("settings.delete.message", bundle: .module) }
         }
+        // 削除(後片付けを含む)の途中は、閉じるボタンとスワイプのどちらでも閉じさせない。途中で画面を作り直さないため
+        .interactiveDismissDisabled(model.isDeleting)
         // 閉じるボタンとスワイプのどちらで閉じても、削除済みの学習データを画面に残さない
         .onDisappear { Task { await model.didDismiss() } }
     }

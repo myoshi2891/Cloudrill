@@ -339,8 +339,51 @@ import StudyModels
         #expect(h.deleted.calls == [nil])
     }
 
+    @Test(arguments: [false, true])
+    func dismissDuringCleanupWaitsForCleanup(cleanupFails: Bool) async throws {
+        // Arrange: 学習データの削除の後、後片付け(報告のキューの削除)の途中で止める
+        let h = harness()
+        await h.reports.holdNextRemoval()
+        await h.reports.failRemoveAll(cleanupFails)
+        let deletion = Task { await h.model.confirmDelete(.exam) }
+        while await !h.reports.isRemovalHeld { await Task.yield() }
+        // Act: 後片付けの途中でシートが閉じる(閉じるボタンとスワイプは無効だが、親から閉じられた場合)
+        await h.model.didDismiss()
+        // Assert: 後片付けが終わるまで、画面を作り直さない
+        #expect(h.model.isDeleting)
+        #expect(h.deleted.calls.isEmpty)
+        // Act: 後片付けを終える(成功・失敗のどちらでも)
+        await h.reports.resumeRemoval()
+        await deletion.value
+        // Assert: 閉じたシートには失敗を見せられないので、終わった時点で一度だけ作り直す
+        #expect(h.deleted.calls == ["test-alpha"])
+        await h.model.didDismiss()
+        #expect(h.deleted.calls == ["test-alpha"])
+    }
+
+    @Test func dismissDuringFailedRetryRefreshes() async throws {
+        // Arrange: 後片付けだけが失敗し、作り直しが残っている
+        let h = harness()
+        await h.pins.failUnpinAll(true)
+        await h.model.confirmDelete(.exam)
+        #expect(h.deleted.calls.isEmpty)
+        // 再試行では、学習データの削除を途中で止めてから失敗させる
+        await h.data.setFailDelete(true)
+        await h.data.holdNextDelete()
+        let retry = Task { await h.model.confirmDelete(.exam) }
+        while await !h.data.isDeleteHeld { await Task.yield() }
+        // Act: 再試行の途中でシートが閉じる
+        await h.model.didDismiss()
+        #expect(h.deleted.calls.isEmpty)
+        await h.data.resumeDelete()
+        await retry.value
+        // Assert: 学習データは前回の削除で消えているので、再試行が失敗で終わっても作り直す
+        #expect(h.model.error == "データを削除できませんでした。もう一度お試しください")
+        #expect(h.deleted.calls == ["test-alpha"])
+    }
+
     @Test func partialDeletionAfterDismissRefreshesImmediately() async throws {
-        // Arrange: 削除の途中でシートが閉じた(閉じるボタンもスワイプも、削除中に無効にしていない)
+        // Arrange: 削除を確定する前にシートが閉じた(確定の処理は、閉じた後に走る)
         let h = harness()
         await h.pins.failUnpinAll(true)
         await h.model.didDismiss()
@@ -385,7 +428,7 @@ private actor SettingsStore: SettingsRepository {
 private actor DataManagementSpy: DataManagementRepository {
     private let exported: Data
     private var failExport: Bool
-    private let failDelete: Bool
+    private var failDelete: Bool
     private(set) var exportedScopes: [ExamID?] = []
     private(set) var deletedScopes: [ExamID?] = []
     private var watched: URL?
@@ -411,7 +454,18 @@ private actor DataManagementSpy: DataManagementRepository {
         exportedScopes.append(examID)
         return exported
     }
-    func deleteAll(examID: ExamID?) throws(PersistenceError) {
+    private var holdDelete = false
+    private var heldDelete: CheckedContinuation<Void, Never>?
+    var isDeleteHeld: Bool { heldDelete != nil }
+    func setFailDelete(_ value: Bool) { failDelete = value }
+    /// 次の deleteAll を、resumeDelete() まで止める
+    func holdNextDelete() { holdDelete = true }
+    func resumeDelete() { heldDelete?.resume(); heldDelete = nil }
+    func deleteAll(examID: ExamID?) async throws(PersistenceError) {
+        if holdDelete {
+            holdDelete = false
+            await withCheckedContinuation { heldDelete = $0 }
+        }
         if let watched { watchedFileExistedOnDelete.append(FileManager.default.fileExists(atPath: watched.path(percentEncoded: false))) }
         guard !failDelete else { throw .saveFailed("test") }
         deletedScopes.append(examID)
@@ -421,11 +475,21 @@ private actor DataManagementSpy: DataManagementRepository {
 private actor ReportRemovalSpy: ReportQueue {
     private(set) var removedScopes: [ExamID?] = []
     private var failRemoval = false
+    private var holdRemoval = false
+    private var heldRemoval: CheckedContinuation<Void, Never>?
+    var isRemovalHeld: Bool { heldRemoval != nil }
     func failRemoveAll(_ value: Bool) { failRemoval = value }
+    /// 次の removeAll を、resumeRemoval() まで止める
+    func holdNextRemoval() { holdRemoval = true }
+    func resumeRemoval() { heldRemoval?.resume(); heldRemoval = nil }
     func enqueue(_ entry: PendingReportEntry) throws(PersistenceError) {}
     func pending(examID: ExamID?) throws(PersistenceError) -> [PendingReportEntry] { [] }
     func remove(ids: Set<UUID>) throws(PersistenceError) {}
-    func removeAll(examID: ExamID?) throws(PersistenceError) {
+    func removeAll(examID: ExamID?) async throws(PersistenceError) {
+        if holdRemoval {
+            holdRemoval = false
+            await withCheckedContinuation { heldRemoval = $0 }
+        }
         guard !failRemoval else { throw .saveFailed("test") }
         removedScopes.append(examID)
     }

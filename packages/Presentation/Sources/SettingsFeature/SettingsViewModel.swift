@@ -220,6 +220,8 @@ public enum DataDeletionScope: Equatable, Sendable {
             try await dataManagement.deleteAll(examID: target)
         } catch {
             self.error = String(localized: "settings.deleteFailed", bundle: .module)
+            // 前回の後片付けが残っていて、この削除の途中でシートが閉じていれば、ここで作り直す(`didDismiss` は削除中は待つ)
+            if isDismissed { await refreshAfterDeletion() }
             return
         }
         // 学習データは消えたので、この後の後片付けが失敗しても画面は作り直す(FT-08-20)
@@ -241,8 +243,10 @@ public enum DataDeletionScope: Equatable, Sendable {
     }
 
     /// シートが閉じたときに呼ぶ。学習データの削除だけが成功していれば、ここで画面を作り直す(FT-08-20)。
+    /// 削除の途中(後片付けを含む)では作り直さず、閉じたことだけを記録する。作り直しは `confirmDelete` の終わりに行う
     public func didDismiss() async {
         isDismissed = true
+        guard !isDeleting else { return }
         await refreshAfterDeletion()
     }
 
