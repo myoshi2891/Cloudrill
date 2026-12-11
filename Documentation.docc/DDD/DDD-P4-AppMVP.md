@@ -801,6 +801,7 @@ public enum Route: Hashable, Sendable {
 | `deleteRequiresConfirmation` | 「すべて削除」 | 確認ダイアログを出し、確定したときだけ `deleteAll` を呼ぶ |
 | `deleteReleasesPinsAfterData` | 試験・全体のデータを削除する | 学習データと報告のキューを消した後で、対象の試験(全体ではカタログの全試験と、`PackPinning.pinnedExamIDs` が返す、保存先に固定が残っている試験)の版の固定を `PackPinning.unpinAll` ですべて外す。学習データの削除に失敗したら外さない。解除だけ失敗したら削除の失敗を表示し、再実行で完了する(2026-12-08 に追加、2026-12-09 にカタログ外の試験を追加。FT-08-18) |
 | `partialDeletionRefreshesOnDismiss` | 学習データの削除は成功し、報告のキューか版の固定の解除だけが失敗する | 削除の失敗をシートに表示したまま、再試行の成功時か、シートを閉じたとき(`didDismiss`)に一度だけ `onDeleted` を呼んで画面を作り直す。全体の削除の後片付けが残っていれば、試験の削除も全体としてやり直す(2026-12-09 に追加。FT-08-20) |
+| `dismissDuringCleanupWaitsForCleanup` | 学習データの削除の後、後片付けの途中でシートが閉じる | 削除の途中(`isDeleting`)は閉じるボタンとスワイプを無効にする。それでも閉じられたら、`didDismiss` は閉じたことだけを記録し、後片付けが成功・失敗のどちらで終わっても、その時点で一度だけ `onDeleted` を呼ぶ。作り直しが残った状態での再試行が学習データの削除で失敗しても同じ(`dismissDuringFailedRetryRefreshes`。2026-12-10 に追加。FT-08-20) |
 | `aboutShowsNotices` | 「このアプリについて」 | 全ベンダーの `trademarkNotice` と、「非公式」「合格を保証するものではありません」の文言(LG-04、LG-05) |
 
 **Green**: ViewModel と View を実装する。
