@@ -205,7 +205,10 @@ import SettingsFeature
         }
         let now = first.dependencies.time.now()
         let latest = try #require(dues.max())
-        #expect(dues.allSatisfy { $0 > now })
+        // 同じ日のうちに期限が来ない(E2E-03-09)。日はデッキと同じ Calendar の翌日 0:00 で区切る
+        let calendar = Calendar.current
+        let startOfTomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)))
+        #expect(dues.allSatisfy { $0 >= startOfTomorrow })
         #expect(try await home(first).dueCards == 0)
 
         // Assert: 最も遅い期限の後に時計を進めて開き直すと、評価した枚数が出る
