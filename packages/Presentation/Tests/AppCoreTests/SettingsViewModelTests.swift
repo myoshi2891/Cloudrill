@@ -302,6 +302,38 @@ import StudyModels
         #expect(h.deleted.calls == ["test-alpha"])
     }
 
+    @Test func pinReleaseContinuesPastFailingExam() async throws {
+        // Arrange: 全体の削除で、1試験(カタログ外の試験を含む3試験のうち test-alpha)だけ固定を外せない
+        let h = harness()
+        await h.pins.setPersistedPinned(["retired-exam"])
+        await h.pins.failUnpinAll(for: ["test-alpha"])
+        // Act
+        await h.model.confirmDelete(.all)
+        // Assert: 失敗した試験で止めず、残りの試験の固定は外す。失敗は表示し、作り直しは保留する
+        #expect(await h.pins.unpinnedAll == ["retired-exam", "test-beta"])
+        #expect(h.model.error == "データを削除できませんでした。もう一度お試しください")
+        #expect(h.deleted.calls.isEmpty)
+        // Act: 外せる状態に戻して再試行する
+        await h.pins.failUnpinAll(for: [])
+        await h.model.confirmDelete(.all)
+        // Assert: 全試験をやり直して完了する
+        #expect(await h.pins.unpinnedAll == ["retired-exam", "test-beta", "retired-exam", "test-alpha", "test-beta"])
+        #expect(h.model.error == nil)
+        #expect(h.deleted.calls == [nil])
+    }
+
+    @Test func pinListingFailureStillReleasesCatalogExams() async throws {
+        // Arrange: 保存先の一覧(カタログ外の試験の列挙)だけが失敗する
+        let h = harness()
+        await h.pins.failPinnedExamIDs(true)
+        // Act
+        await h.model.confirmDelete(.all)
+        // Assert: カタログの試験と選択中の試験の固定は外し、失敗を表示する
+        #expect(await h.pins.unpinnedAll == ["test-alpha", "test-beta"])
+        #expect(h.model.error == "データを削除できませんでした。もう一度お試しください")
+        #expect(h.deleted.calls.isEmpty)
+    }
+
     @Test(arguments: SettingsCleanupFailure.allCases)
     func partialDeletionRefreshesOnDismiss(failure: SettingsCleanupFailure) async throws {
         // Arrange: 学習データの削除は成功し、後片付け(報告のキューか版の固定)だけが失敗する(FT-08-20)

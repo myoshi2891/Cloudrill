@@ -151,13 +151,20 @@ actor TestPins: PackPinning {
     var unpinnedAll: [ExamID] = []
     var unpinAllFails = false
     func failUnpinAll(_ value: Bool) { unpinAllFails = value }
+    /// 固定を外せない試験(ほかの試験は外せる)
+    var unpinAllFailing: Set<ExamID> = []
+    func failUnpinAll(for examIDs: Set<ExamID>) { unpinAllFailing = examIDs }
     func unpinAll(for examID: ExamID) throws(ContentError) {
-        if unpinAllFails { throw .storage("test") }; unpinnedAll.append(examID)
+        if unpinAllFails || unpinAllFailing.contains(examID) { throw .storage("test") }; unpinnedAll.append(examID)
     }
     /// 保存先に固定が残っている試験(カタログにない試験を含められる)
     var persistedPinned: Set<ExamID> = []
+    var pinnedExamIDsFails = false
     func setPersistedPinned(_ value: Set<ExamID>) { persistedPinned = value }
-    func pinnedExamIDs() throws(ContentError) -> Set<ExamID> { persistedPinned }
+    func failPinnedExamIDs(_ value: Bool) { pinnedExamIDsFails = value }
+    func pinnedExamIDs() throws(ContentError) -> Set<ExamID> {
+        if pinnedExamIDsFails { throw .storage("test") }; return persistedPinned
+    }
 }
 actor StartAttempts: ExamAttemptRepository {
     var current: AttemptSnapshot?

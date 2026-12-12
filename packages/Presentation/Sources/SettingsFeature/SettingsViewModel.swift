@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import DomainModels
 import DomainInterfaces
 import StudyModels
@@ -232,7 +233,7 @@ public enum DataDeletionScope: Equatable, Sendable {
             try await reports.removeAll(examID: cleanupTarget)
             // 受験の記録を消してから固定を外す(破棄の abandon → unpin と同じ順)。先に外すと、学習データの削除に
             // 失敗したとき、残った提出済みの受験が参照する版を不要な版として消しうる
-            for id in try await releasedExamIDs(cleanup) { try await pins.unpinAll(for: id) }
+            try await releasePins(cleanup)
         } catch {
             // 削除の失敗として表示し、シートは開いたままにする。もう一度確定すれば、削除(同じ結果になる)と
             // 後片付けをやり直せる。画面の作り直しは、やり直しの成功時か、シートを閉じたとき(`didDismiss`)に行う
@@ -259,13 +260,28 @@ public enum DataDeletionScope: Equatable, Sendable {
         await onDeleted(scope == .exam ? examID : nil)
     }
 
-    /// 固定を外す試験。試験の削除では選択中の試験だけ。全体の削除ではカタログの全試験と選択中の試験に加え、
-    /// カタログから外れた試験の固定も残さないよう、保存先に固定が残っている試験も含める(ID 順、重複なし)
-    private func releasedExamIDs(_ scope: DataDeletionScope) async throws(ContentError) -> [ExamID] {
-        guard scope == .all else { return [examID] }
-        let persisted = try await pins.pinnedExamIDs()
-        return Set(allExamIDs + [examID]).union(persisted).sorted { $0.rawValue < $1.rawValue }
+    /// 対象の試験の固定を外す。試験の削除では選択中の試験だけ。全体の削除ではカタログの全試験と選択中の試験に加え、
+    /// カタログから外れた試験の固定も残さないよう、保存先に固定が残っている試験も含める(ID 順、重複なし)。
+    /// 1試験の失敗(保存先の一覧を得られない場合を含む)で残りの試験を止めず、すべて試してから失敗を投げる。
+    /// 外せなかった試験はログに残す。再試行では全試験をやり直す(外すものがなければ書かない)
+    private func releasePins(_ scope: DataDeletionScope) async throws(ContentError) {
+        var targets: Set<ExamID> = [examID]
+        var listingFailed = false
+        if scope == .all {
+            targets.formUnion(allExamIDs)
+            do { targets.formUnion(try await pins.pinnedExamIDs()) } catch { listingFailed = true }
+        }
+        var failed: [ExamID] = []
+        for id in targets.sorted(by: { $0.rawValue < $1.rawValue }) {
+            do { try await pins.unpinAll(for: id) } catch { failed.append(id) }
+        }
+        guard listingFailed || !failed.isEmpty else { return }
+        // エラーの本文は保存先のパスを含みうるので、試験 ID だけを残す
+        let ids = failed.map(\.rawValue).joined(separator: ",")
+        Self.logger.error("版の固定を外せませんでした: 一覧の失敗=\(listingFailed, privacy: .public) 試験=\(ids, privacy: .public)")
+        throw .storage("pin release failed")
     }
+    private static let logger = Logger(subsystem: "Cloudrill", category: "settings")
 
     /// 書き出し先にある、このアプリの書き出しファイル(`cloudrill-export-*.json`)をすべて消す。
     /// ディレクトリやファイルが無いことは削除できた場合と同じに扱い、ほかの失敗は投げる。
