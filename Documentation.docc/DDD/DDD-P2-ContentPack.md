@@ -159,7 +159,7 @@ Schema と Swift の型は、同じ PR で変更する(CLAUDE.md の運用ルー
 
 - `source` は `bundled`(アプリに同梱。読み取り専用)か `installed`(`versions/` の下)。起動時には同梱パックをコピーしない(初回起動を速くするため。NFR-01)。
 - `pin` は、固定した版を必ず `versions/` に置く。同梱にしかない版は `staging/<UUID>` へ複製し、manifest の `examID`・`packVersion` の一致を確認してから `install` する(アプリ更新で同梱版が差し替わっても、受験中・提出後の受験が版を読めるようにするため)。有効な版の選択は `state.current` だけを見るので、複製しても current・previous は変わらない。
-- 提出時は固定を外さず `retain` で `retained`(古い順)へ移す。試験ごとに直近 `retainedLimit`(既定 20)件を超えた受験の固定は外す。破棄した受験は `unpin` で外す。`retained` を持たない旧形式の `state.json` は空として読む。
+- 提出時は固定を外さず `retain` で `retained`(古い順)へ移す。試験ごとに直近 `retainedLimit`(既定 20)件を超えた受験の固定は外す。破棄した受験は `unpin` で外す。学習データを削除した試験は、受験の記録を消した後で `unpinAll` を呼び、固定と保持をすべて外す(外すものがなければ `state.json` を書かない。P4-S16 の設定からの削除。2026-12-08)。全体の削除では、`pinnedExamIDs` で保存先に固定か保持が残っている試験(カタログから外れた試験を含む)も求め、カタログの試験と合わせて外す(2026-12-09)。状態を読めない試験は、固定が残っていないと示せないので `pinnedExamIDs` に含め、1試験の失敗で列挙を止めない。保存先の項目の種類(シンボリックリンクか、ディレクトリか)を取得できない場合も、飛ばさずに含める(飛ばすのは確かめられたものだけ)。`state.json` は存在の確認をせずに直接読み、「ファイルが無い」で失敗したときだけ初期状態とする(権限・データ保護などで調べられない場合を、無いことと区別する。2026-12-12)。`unpinAll` は、読み取れて解析できない `state.json` を空と見なさず `state.corrupt-<UUID>.json` へ移して調査用に残し、初期状態から使い直す(壊れた状態からの回復。current・previous の記録も外れ、次の起動で同梱版を選び直して整合確認の後に有効化する。その試験のインストール版は `garbageCollect` の対象になる)。読み取り自体の失敗とシンボリックリンクは移さずに投げる。ほかの操作(`state(for:)`・`pin` など)は壊れた状態で失敗のまま(2026-12-12)。`retained` を持たない旧形式の `state.json` は空として読む。
 - `state.json` は `Data.write(to:options: .atomic)` で書く(同じボリューム内でのリネームになるので、書き込みの途中で失われない)。
 - 削除の対象は、`current`、`previous`、`pins` のどれにも含まれない版だけである(E-07、BDD 6.8 のロールバック)。`retained` の受験は `pins` にも残るので保護される。
 - インストール時に全ファイルを検証したパックは、起動時には再検証しない(NFR-01)。
@@ -622,6 +622,8 @@ public actor PackStore {
     public func rollback(for examID: ExamID) throws(ContentError)
     public func pin(_ version: String, for examID: ExamID, attemptID: UUID) throws(ContentError)
     public func unpin(attemptID: UUID, for examID: ExamID) throws(ContentError)
+    public func unpinAll(for examID: ExamID) throws(ContentError)
+    public func pinnedExamIDs() throws(ContentError) -> Set<ExamID>
     public func garbageCollect(for examID: ExamID) throws(ContentError)
     public func directory(for location: PackLocation, examID: ExamID, bundledRoot: URL) throws(ContentError) -> URL
 }

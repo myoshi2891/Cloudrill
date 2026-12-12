@@ -143,6 +143,168 @@ struct PackStoreTests {
         try await store.unpin(attemptID: attempts[1], for: "test-alpha")
         #expect(try await store.state(for: "test-alpha").retained == [attempts[2]])
     }
+    @Test func unpinAllReleasesOnlyThatExam() async throws {
+        // Arrange: test-alpha は提出済み(保持)と進行中の2件、test-beta は1件の固定を持つ
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        let (submitted, running, other) = (UUID(), UUID(), UUID())
+        for version in ["1.0.0", "1.1.0", "1.2.0"] { try await install(store, root: root, version: version) }
+        try await store.activate(.init(source: .installed, version: "1.2.0"), for: "test-alpha")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: submitted)
+        try await store.retain(attemptID: submitted, for: "test-alpha")
+        try await store.pin("1.1.0", for: "test-alpha", attemptID: running)
+        try await install(store, root: root, version: "1.0.0", exam: "test-beta")
+        try await store.pin("1.0.0", for: "test-beta", attemptID: other)
+        // Act: test-alpha の学習データを削除した後に呼ぶ
+        try await store.unpinAll(for: "test-alpha")
+        try await store.garbageCollect(for: "test-alpha")
+        // Assert: test-alpha の固定と保持だけが外れ、固定していた版を消せる
+        let alpha = try await PackStore(root: root).state(for: "test-alpha")
+        #expect(alpha.pins.isEmpty && alpha.retained.isEmpty)
+        #expect(alpha.current == .init(source: .installed, version: "1.2.0"))
+        let versions = root.appending(path: "test-alpha/versions")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: versions.path).sorted() == ["1.2.0"])
+        #expect(try await store.state(for: "test-beta").pins == [other: "1.0.0"])
+    }
+    @Test func unpinAllWithoutStateWritesNothing() async throws {
+        // Arrange: 一度も版を扱っていない試験(全体の削除では、カタログの全試験に呼ぶ)
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        // Act
+        try await store.unpinAll(for: "test-beta")
+        // Assert: 状態ファイルを作らない
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "test-beta/state.json").path))
+        #expect(try await store.state(for: "test-beta") == PackState())
+    }
+    @Test func pinnedExamIDsListsExamsWithPinsOrRetained() async throws {
+        // Arrange: retired-exam はカタログにない試験(保持だけが残る)。test-beta は固定を外した。test-gamma は版だけを持つ
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        let (running, submitted, released) = (UUID(), UUID(), UUID())
+        try await install(store, root: root, version: "1.0.0")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: running)
+        try await install(store, root: root, version: "1.0.0", exam: "retired-exam")
+        try await store.pin("1.0.0", for: "retired-exam", attemptID: submitted)
+        try await store.retain(attemptID: submitted, for: "retired-exam")
+        try await install(store, root: root, version: "1.0.0", exam: "test-beta")
+        try await store.pin("1.0.0", for: "test-beta", attemptID: released)
+        try await store.unpinAll(for: "test-beta")
+        try await install(store, root: root, version: "1.0.0", exam: "test-gamma")
+        // 試験 ID の形でない名前とファイルは飛ばす
+        try FileManager.default.createDirectory(at: root.appending(path: "Not_An_Exam"), withIntermediateDirectories: true)
+        try Data().write(to: root.appending(path: ".DS_Store"))
+        // Act
+        let pinned = try await store.pinnedExamIDs()
+        // Assert
+        #expect(pinned == ["test-alpha", "retired-exam"])
+    }
+    @Test func pinnedExamIDsWithoutStoreIsEmpty() async throws {
+        // Arrange: 保存先がまだ無い(temporary はディレクトリを作らない)
+        let root = PackFixtures.temporary()
+        // Act / Assert
+        #expect(try await PackStore(root: root).pinnedExamIDs().isEmpty)
+    }
+    private func writeCorruptState(_ root: URL, exam: String) throws -> URL {
+        let url = root.appending(path: "\(exam)/state.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{\"pins\":".utf8).write(to: url)
+        return url
+    }
+    private func quarantined(_ root: URL, exam: String) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: root.appending(path: exam).path)
+            .filter { $0.hasPrefix("state.corrupt-") && $0.hasSuffix(".json") }
+    }
+    @Test func pinnedExamIDsIncludesExamWithUnreadableState() async throws {
+        // Arrange: test-alpha は固定を持ち、broken-exam の状態ファイルは解析できない
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        try await install(store, root: root, version: "1.0.0")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: UUID())
+        _ = try writeCorruptState(root, exam: "broken-exam")
+        // Act
+        let pinned = try await store.pinnedExamIDs()
+        // Assert: 1試験の失敗で列挙を止めず、読めない試験は空と見なさずに含める
+        #expect(pinned == ["test-alpha", "broken-exam"])
+    }
+    @Test func unpinAllQuarantinesCorruptState() async throws {
+        // Arrange: 解析できない状態ファイル。ほかの操作では空と見なさずに失敗する
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        let url = try writeCorruptState(root, exam: "test-alpha")
+        await #expect(throws: ContentError.self) { try await store.state(for: "test-alpha") }
+        // Act: 学習データを削除した後の解除
+        try await store.unpinAll(for: "test-alpha")
+        // Assert: 壊れたファイルは調査用に別名で残り、状態は初期状態から使い直せる
+        let backups = try quarantined(root, exam: "test-alpha")
+        #expect(backups.count == 1)
+        let backup = try #require(backups.first)
+        #expect(try Data(contentsOf: root.appending(path: "test-alpha/\(backup)")) == Data("{\"pins\":".utf8))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(try await store.state(for: "test-alpha") == PackState())
+        #expect(try await store.pinnedExamIDs().isEmpty)
+    }
+    @Test func unpinAllKeepsStateThatCannotBeRead() async throws {
+        // Arrange: 状態ファイルの位置がディレクトリ(解析ではなく読み取りの失敗)
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        let url = root.appending(path: "test-alpha/state.json")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        // Act / Assert: 壊れているとは言えないので移さずに失敗を返す
+        await #expect(throws: ContentError.self) { try await store.unpinAll(for: "test-alpha") }
+        #expect(try quarantined(root, exam: "test-alpha").isEmpty)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(try await store.pinnedExamIDs() == ["test-alpha"])
+    }
+    @Test func stateThatCannotBeCheckedIsNotTreatedAsMissing() async throws {
+        // Arrange: 固定を持つ試験のディレクトリを、中を調べられない権限にする(存在の確認も読み取りもできない)
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        try await install(store, root: root, version: "1.0.0")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: UUID())
+        let exam = root.appending(path: "test-alpha")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: exam.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exam.path) }
+        // Act / Assert: 無いとは言えないので初期状態を返さず、解除も成功と見なさない
+        await #expect(throws: ContentError.self) { try await store.state(for: "test-alpha") }
+        await #expect(throws: ContentError.self) { try await store.unpinAll(for: "test-alpha") }
+        #expect(try await store.pinnedExamIDs() == ["test-alpha"])
+        // 権限を戻すと、固定はそのまま残り、退避もしていない
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exam.path)
+        #expect(try await store.state(for: "test-alpha").pins.count == 1)
+        #expect(try quarantined(root, exam: "test-alpha").isEmpty)
+    }
+    /// 保存先の一覧に、実在しない試験 ID の形の名前を加える(一覧の後で種類を取得できない項目の再現)
+    private final class PhantomListingFileManager: FileManager, @unchecked Sendable {
+        let phantom: String
+        init(phantom: String) {
+            self.phantom = phantom
+            super.init()
+        }
+        override func contentsOfDirectory(atPath path: String) throws -> [String] {
+            try super.contentsOfDirectory(atPath: path) + [phantom]
+        }
+    }
+    @Test func pinnedExamIDsIncludesEntryWhoseTypeCannotBeChecked() async throws {
+        // Arrange: test-alpha は固定を持つ。linked-exam は test-alpha へのシンボリックリンク、file-exam はファイル
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root, fileManager: PhantomListingFileManager(phantom: "lost-exam"))
+        try await install(store, root: root, version: "1.0.0")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: UUID())
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "linked-exam"), withDestinationURL: root.appending(path: "test-alpha"))
+        try Data().write(to: root.appending(path: "file-exam"))
+        // Act
+        let pinned = try await store.pinnedExamIDs()
+        // Assert: 種類を取得できない項目は飛ばさずに含め、リンクとファイルと確かめられたものは飛ばす
+        #expect(pinned == ["test-alpha", "lost-exam"])
+    }
     @Test func stateWithoutRetainedDecodes() throws {
         let id = UUID()
         let state = try JSONDecoder().decode(PackState.self, from: Data("{\"pins\":{\"\(id.uuidString)\":\"1.0.0\"}}".utf8))

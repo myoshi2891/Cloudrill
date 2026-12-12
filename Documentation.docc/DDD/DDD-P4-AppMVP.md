@@ -6,7 +6,7 @@
 | 作成日 | 2026-10-21 |
 | 上位文書 | [詳細設計書(索引・共通設計)](../DDD.md) |
 | 対象 | `ExamPrepApp`(アプリ本体)、`packages/Presentation`、`ExamPrepAppUITests` |
-| ステータス | 未完了。S17（受け入れ基準の UI テスト）まで実装済みで、S18（アクセシビリティとスナップショット）は未着手。NFR-01 の実機計測も未実施（2026-11-01 時点。旧記載「S09まで」は 2026-10 時点の履歴） |
+| ステータス | 未完了。S17（受け入れ基準の UI テスト）まで実装済み。S18 はスナップショットテスト（6画面×3条件）と、6画面の自動のアクセシビリティ監査（指摘0件）まで実装済み。Accessibility Inspector での確認・実機 VoiceOver（AC-07）・視差効果を減らす設定の確認は未実施。NFR-01 の実機計測も未実施（2026-12-06 時点。旧記載「S09まで」は 2026-10 時点の履歴） |
 
 ---
 
@@ -215,6 +215,44 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --packag
 - 起動時間は Simulator（Debug・UI テスト用の設定）で平均 5.28 秒だった。NFR-01 の 2 秒を大きく上回るため、Release の実機で計測して要因を調べる必要がある（P4 の残課題）。
 - 2026-11-01: 起動時間の調査用に AppComposition の OSLog 区間計測（ストア生成・パック起動・選択復元）と、試験選択が操作可能になるまでの UI 計測（`testLaunchToExamPickerPerformance`）を追加。上記の19件全件成功はこの追加前の結果で、追加したテストは単体で成功した（参考値）が、追加後の UI テスト全件は再実行していない。実機は接続不可で、Release 起動には本番 App Group・パックも必要なため NFR-01 は未判定。P4-S18 は未着手で、P4 は未完了。手順と残課題は `docs/handoffs/2026-11-01-p4-startup-profiling.md`。
 - 引き継ぎは `docs/handoffs/2026-11-01-p4-s17-ui-tests.md`。
+
+### 継続実装: P4-S18 アクセシビリティとスナップショット（2026-12-01）
+
+- `swift-snapshot-testing`（1.19.7、`.upToNextMinor`）を Presentation のテストターゲット `SnapshotTests` だけに追加した（第2節の採用確認に基づく）。アプリ本体と pbxproj は変更していない。
+- `ScreenSnapshotTests` で SCR-001・012・014・015・031・042 をライト・ダーク・最大の文字サイズ（`accessibility5`）の3条件で記録した（18枚、`Tests/SnapshotTests/__Snapshots__/`）。固定データは `SnapshotFixtures`（test-alpha の定義、固定日時・UUID・文言）で、AppCoreTests は変更していない。
+- 参照端末は iPhone 17 / iOS 27.0 の Simulator。ほかの端末では `.enabled(if:)` でスキップし、macOS の `swift test`（CI）では `#if canImport(UIKit)` で空のターゲットになる。利用者の判断により CI には iOS ジョブを追加していない。
+- 撮影用のウィンドウはシーンを持たず scenePhase が active にならないため、模試が中断扱いになり操作部品が無効で写った。`environment(\.scenePhase, .active)` を与えて解消した。あわせて、`.task` の副作用が終わった後の状態を撮るため `.wait` を入れている。製品コードは変更していない。
+- 記録後に2回続けて実行し、18枚すべて一致した。Presentation の macOS テスト143件も成功した。
+- 未実施: Accessibility Inspector の監査（警告0件）、実機 VoiceOver による模試の開始から提出まで（AC-07。端末は接続不可）、視差効果を減らす設定の確認（`withAnimation`・`.transition` は0件で、遷移はシステム標準）。完了条件の「手動テストの記録が PR にある」を満たしていないため、S18 と P4 は未完了。
+- 引き継ぎは `docs/handoffs/2026-12-01-p4-s18-snapshots.md`。
+
+### 継続実装: P4-S18 アクセシビリティ監査（2026-12-06）
+
+- 検証手順2（監査）を、UI テスト `AccessibilityAuditUITests` で自動にした（TST E2E-06 の未決事項 No.2 を決定）。実行は参照端末（iPhone 17 / iOS 27.0 の Simulator）だけで、ほかの端末と CI では skip する。監査の種類・位置・除外は TST E2E-06 第3節に記載した。
+- 指摘への対処として、DesignSystem に配色を追加した（`StudyColors.accent`・`onAccent`・`secondaryText`、`studyTint()`・`studyForeground(_:)`・`studyOnAccentLabel()`）。値は、4.5:1 以上を単体テストで保証する。
+  - アクセントカラー: システム標準の青は、iOS 27 で #0088FF。白とのコントラスト比は 3.52:1 だった。これをライト #005EC2・ダーク #4DA3FF に変え、`AppRootView` とスナップショットに適用した。
+  - セクション見出しと `.secondary` の文字: #85858B / #F2F2F7 は 3.29:1 だった。指摘された画面で、補助の文字色に変えた。
+  - `.borderedProminent` の文字: ダークの明るい塗りの上では黒にする。無効のときは、システムの表示に任せる。
+- 18枚のスナップショットを再記録した（16枚が変化）。2回続けて成功した。PracticeView（6画面の外）も、ダークでの悪化を避けるため、`studyOnAccentLabel()` を適用した。
+- 監査は2回続けて0件だった。UI テストは全件（既存20件と監査5件の計25件）成功した（iPhone 17 / iOS 27.0）。Accessibility Inspector での確認（PR の記録用）、実機 VoiceOver、視差効果を減らす設定の確認は未実施。S18 と P4 は未完了。
+- 引き継ぎは `docs/handoffs/2026-12-06-p4-s18-accessibility-audit.md`。
+
+### 継続実装: P4-S18 ダークの監査と最大文字サイズの証跡（2026-12-07）
+
+- ダークのコントラストを自動の監査に加えた。`AccessibilityAuditDarkUITests`（`AccessibilityAuditUITests` のサブクラス）が、同じ5テストをダークで contrast だけについて実行する。配色は `XCUIDevice.appearance` で起動前に設定し、テストの終わりに元へ戻す（ライトも明示して設定する）。製品の配色の修正は不要だった。
+- 監査の数え方を1つ変えた。バーの縁に接した（隙間が 1pt 未満の）要素の contrast も数えない。ダークの解説の先頭で、大きなタイトルのバーに接した「不正解」が、1pt 未満の位置の差で数えられたり数えられなかったりしたため（3回中2回失敗。同じ位置でバーの項目も指摘された）。スクロールの判定（`BarLayout.covers`）は変えていない。詳細は TST E2E-06 第3節。
+- E2E-06-06 の手動の確認の補助として、`LargestTextEvidenceUITests` を追加した。最大の文字サイズで、TST 第3節に列挙した画面の下の方の要素まで送り、スクリーンショットを添付する（合否は人が判断する）。このため、DEBUG の `UITestingConfiguration` が `-UIPreferredContentSizeCategoryName`（値は `UICTContentSizeCategory` で始まるものだけ）を受け付けるようにした。解説の出典のリンクに `explanation-reference-<n>` を付けた（見た目は変わらない）。
+- 共通部品（参照端末の判定 `UITestReferenceDevice`、`BarLayout`、`scroll(to:in:)`、`waitForStableLayout(_:)`）は `UITestSupport.swift` へ移した。
+- 検証: 数え方の変更後に、監査（ライト5・ダーク5）が2回続けて成功した。変更前の UI テスト全件は32件中31件が成功し、失敗は上のダークの解説の1件だった。スナップショット6テスト、AppComposition 14件、Presentation 143件も成功した。Inspector、実機 VoiceOver、視差効果を減らす設定の確認、E2E-06-06 の目視の判定は未実施で、S18 と P4 は未完了。
+- 引き継ぎは `docs/handoffs/2026-12-07-p4-s18-dark-audit-largest-text.md`。
+
+### 継続実装: IT-04 機能間の結合テストと削除時の固定解除（2026-12-08）
+
+- S18 の残作業は手動・実機・GUI だけのため、利用者の選択で、TST IT-04 の「自動(追加)」6件（IT-04-11、15〜19）を `packages/AppComposition/Tests/AppCompositionTests/CrossFeatureTests.swift` に追加した。実際のパック・ディスクのストア・ViewModel をつなぎ、提出済みの受験を受験時の版で開くこと、誤答のカードがデッキとホームに届くこと、模試と練習の解答が分析と弱点に届くこと、設定が次の出題にだけ効くこと、削除で画面と版の固定が消えること、試験ごとにデータが分かれることを確かめる。TST IT-04 の未決事項 No.2 はこの形に決めた。
+- IT-04-18 で、設定からのデータの削除が `PackStore` の固定と保持（`pins`・`retained`）を残す不具合を見つけた（固定の残った版は消せない）。`DomainInterfaces.PackPinning` に `unpinAll(for:)` を加え、`PackStore` に実装した（外すものがなければ書かない）。`SettingsViewModel` は `pins` と `allExamIDs` を受け取り、学習データと報告のキューを消した後で、対象の試験（全体の削除ではカタログの全試験と選択中の試験）の固定を外す。`AppRootView` は `dependencies.pins` と `context.catalog` の試験 ID を渡す（利用者の承認による既存 API の変更）。
+- IT-04-15 の期待結果（提出直後にホームの復習期限に入る）は、本節 S05 の「新規を除く」と合わなかったため、TST を設計に合わせて直した（Easy で評価し、期限の後に数える）。
+- 検証: 製品の変更前に IT-04-18 だけが固定の検証で失敗することを確認した（Red）。変更後、AppComposition 20件（2回）、Presentation 145件、Data 56件・91件、DomainModels 40件、Domain の行カバレッジ 95.41%、スナップショット6件、Release ビルドが成功した。設定からの削除の UI テスト（`testSettingsShuffleAndDeleteExamDataOffline`）は、作業ツリーで4回中2回失敗した。変更前の HEAD は4回、同じ環境で差分を当てたものは6回、すべて成功した。シートが閉じる途中でタップできるかを確かめる、既存の競合（202行）と判断した（詳細は引き継ぎ）。S18 と P4 は未完了のまま。
+- 引き継ぎは `docs/handoffs/2026-12-08-it04-cross-feature-tests.md`。
 
 ---
 
@@ -761,6 +799,9 @@ public enum Route: Hashable, Sendable {
 | `shuffleSetting` | シャッフルを ON にする | 以後に開始する模試に反映される(進行中の模試は変わらない) |
 | `exportData` | 「データを書き出す」 | `DataManagementRepository.export` の結果を、共有シートに渡すファイルとして作る |
 | `deleteRequiresConfirmation` | 「すべて削除」 | 確認ダイアログを出し、確定したときだけ `deleteAll` を呼ぶ |
+| `deleteReleasesPinsAfterData` | 試験・全体のデータを削除する | 学習データと報告のキューを消した後で、対象の試験(全体ではカタログの全試験と、`PackPinning.pinnedExamIDs` が返す、保存先に固定が残っている試験)の版の固定を `PackPinning.unpinAll` ですべて外す。学習データの削除に失敗したら外さない。解除だけ失敗したら削除の失敗を表示し、再実行で完了する。1試験の解除や保存先の一覧の失敗で残りの試験を止めず、すべて試してから失敗を表示し、外せなかった試験 ID をログに残す(`pinReleaseContinuesPastFailingExam`・`pinListingFailureStillReleasesCatalogExams`)(2026-12-08 に追加、2026-12-09 にカタログ外の試験を追加、2026-12-12 に試験ごとの継続を追加。FT-08-18) |
+| `partialDeletionRefreshesOnDismiss` | 学習データの削除は成功し、報告のキューか版の固定の解除だけが失敗する | 削除の失敗をシートに表示したまま、再試行の成功時か、シートを閉じたとき(`didDismiss`)に一度だけ `onDeleted` を呼んで画面を作り直す。全体の削除の後片付けが残っていれば、試験の削除で再試行しても、後片付け(報告のキュー・版の固定)と作り直しは全体として行う。学習データの削除は確定した範囲だけで行い、全体に広げない(前回の失敗の後に保存した設定を消さない。`partialAllDeletionRetryKeepsConfirmedScope`)(2026-12-09 に追加。2026-12-12 に修正。FT-08-20) |
+| `dismissDuringCleanupWaitsForCleanup` | 学習データの削除の後、後片付けの途中でシートが閉じる | 削除の途中(`isDeleting`)は閉じるボタンとスワイプを無効にする。それでも閉じられたら、`didDismiss` は閉じたことだけを記録し、後片付けが成功・失敗のどちらで終わっても、その時点で一度だけ `onDeleted` を呼ぶ。作り直しが残った状態での再試行が学習データの削除で失敗しても同じ(`dismissDuringFailedRetryRefreshes`。2026-12-10 に追加。FT-08-20) |
 | `aboutShowsNotices` | 「このアプリについて」 | 全ベンダーの `trademarkNotice` と、「非公式」「合格を保証するものではありません」の文言(LG-04、LG-05) |
 
 **Green**: ViewModel と View を実装する。

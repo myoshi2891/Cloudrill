@@ -23,15 +23,37 @@ struct DesignSystemTests {
 
     @Test(arguments: 0..<6) func paletteContrast(index: Int) {
         let style = DomainPalette.style(forDomainAt: index)
-        // WCAG relative luminance, independently computed from sRGB channels.
-        func luminance(_ rgb: PaletteRGB) -> Double {
-            func linear(_ value: Double) -> Double {
-                value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * linear(rgb.red) + 0.7152 * linear(rgb.green) + 0.0722 * linear(rgb.blue)
-        }
         #expect(1.05 / (luminance(style.light) + 0.05) >= 4.5)
         #expect((luminance(style.dark) + 0.05) / 0.05 >= 4.5)
+    }
+
+    /// P4-S18: アクセントカラーと補助の文字色は、置かれる背景のどれに対しても 4.5:1 以上。
+    @Test(arguments: [("accent", StudyColors.accent), ("secondaryText", StudyColors.secondaryText)])
+    func studyColorContrast(name: String, color: SchemeColor) {
+        // Arrange: ライトは白(セル)と #F2F2F7(グループの背景)、ダークは黒(背景)と #1C1C1E(セル)
+        let light = [PaletteRGB(hex: 0xFFFFFF), PaletteRGB(hex: 0xF2F2F7)]
+        let dark = [PaletteRGB(hex: 0x000000), PaletteRGB(hex: 0x1C1C1E)]
+        // Act / Assert
+        for background in light { #expect(contrast(color.light, background) >= 4.5, "\(name) light") }
+        for background in dark { #expect(contrast(color.dark, background) >= 4.5, "\(name) dark") }
+    }
+
+    @Test func textOnAccentFillMeetsContrast() {
+        #expect(contrast(StudyColors.onAccent.light, StudyColors.accent.light) >= 4.5)
+        #expect(contrast(StudyColors.onAccent.dark, StudyColors.accent.dark) >= 4.5)
+    }
+
+    // WCAG relative luminance, independently computed from sRGB channels.
+    private func luminance(_ rgb: PaletteRGB) -> Double {
+        func linear(_ value: Double) -> Double {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb.red) + 0.7152 * linear(rgb.green) + 0.0722 * linear(rgb.blue)
+    }
+
+    private func contrast(_ first: PaletteRGB, _ second: PaletteRGB) -> Double {
+        let (high, low) = (max(luminance(first), luminance(second)), min(luminance(first), luminance(second)))
+        return (high + 0.05) / (low + 0.05)
     }
 
     @Test func choiceLabelIncludesSelectionState() {

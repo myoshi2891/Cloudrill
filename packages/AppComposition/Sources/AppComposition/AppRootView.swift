@@ -1,6 +1,7 @@
 import SwiftUI
 import OSLog
 import AppCore
+import DesignSystem
 import HomeFeature
 import ExamFeature
 import PracticeFeature
@@ -34,6 +35,7 @@ public struct AppRootView: View {
                 }
             } else { ProgressView().accessibilityLabel(Text("loading", bundle: .module)) }
         }
+        .studyTint()
         .task {
             guard environment == nil, !failed else { return }
             let preparation = StartupMetrics.signposter.beginInterval("StartupPreparation", id: StartupMetrics.signposter.makeSignpostID())
@@ -123,6 +125,7 @@ private struct MainTabView: View {
         SettingsView(model: SettingsViewModel(examID: content.definition.id, examName: content.definition.shortName,
             vendors: context.vendors, appVersion: dependencies.reportMetadata.appVersion,
             settings: dependencies.settings, dataManagement: dependencies.dataManagement, reports: dependencies.reports,
+            pins: dependencies.pins, allExamIDs: context.catalog.map(\.id),
             time: dependencies.time, onDeleted: { [context] examID in
                 // 削除後は MainTabView ごと作り直すので、このシートも閉じる
                 await context.didDeleteData(examID: examID)

@@ -76,7 +76,9 @@ extension XCTestCase {
             let target = choice(id)
             test.reveal(target, in: app)
             target.tap()
-            XCTAssertTrue(target.label.contains("選択済み"), target.label)
+            // 選択の保存は非同期なので、ラベルが「選択済み」に変わるまで待つ
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "選択済み"), object: target)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, target.label)
         }
     }
 
@@ -113,4 +115,82 @@ extension XCTestCase {
     }
     func confirm() { dialog.buttons["review-confirm"].firstMatch.tap() }
     func cancel() { dialog.buttons["キャンセル"].tap() }
+}
+
+/// 監査と証跡を記録する参照端末。packages/Presentation/Tests/SnapshotTests の `ReferenceDevice` と同じ判定。
+/// 結果は OS の版で変わりうるため、スナップショットと同じ端末にそろえる。ターゲットが違うため共有できず、ここに複製する。
+enum UITestReferenceDevice {
+    static let name = "iPhone 17"
+    static let osVersion = (major: 27, minor: 0)
+    static var isCurrent: Bool {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] == name
+            && version.majorVersion == osVersion.major && version.minorVersion == osVersion.minor
+    }
+}
+
+/// ナビゲーションバーとタブバーの位置と、バーにある項目の枠。
+struct BarLayout {
+    let top: CGFloat
+    let bottom: CGFloat
+    let itemFrames: [CGRect]
+
+    @MainActor init(_ app: XCUIApplication) {
+        let window = app.windows.firstMatch.frame
+        let navigation = app.navigationBars.firstMatch
+        let tabs = app.tabBars.firstMatch
+        top = navigation.exists ? navigation.frame.maxY : window.minY
+        bottom = tabs.exists ? tabs.frame.minY : window.maxY
+        // バーの項目は1回の問い合わせでまとめて取る
+        func frames(_ bar: XCUIElement) -> [CGRect] {
+            guard bar.exists, let root = try? bar.snapshot() else { return [] }
+            var result: [CGRect] = []
+            var pending: [XCUIElementSnapshot] = [root]
+            while let node = pending.popLast() {
+                result.append(node.frame)
+                pending.append(contentsOf: node.children)
+            }
+            return result
+        }
+        itemFrames = frames(navigation) + frames(tabs)
+    }
+
+    /// 内容の要素が、バーに一部でも隠れているか(バー自身の項目は含めない)。
+    func covers(_ frame: CGRect) -> Bool {
+        !itemFrames.contains(frame) && (frame.minY < top || frame.maxY > bottom)
+    }
+}
+
+enum ScrollResult { case alreadyVisible, scrolled, notReached }
+
+extension XCTestCase {
+    /// 目印がナビゲーションバーとタブバーに隠れずに見えるまで、慣性を残さずに半画面ずつ送る。
+    @MainActor func scroll(to element: XCUIElement, in app: XCUIApplication) -> ScrollResult {
+        for step in 0...12 {
+            if element.exists, element.isHittable, !BarLayout(app).covers(element.frame) {
+                return step == 0 ? .alreadyVisible : .scrolled
+            }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        return .notReached
+    }
+
+    /// 画面遷移やスクロールのアニメーションが終わるまで待つ(動いている途中の描画を監査・撮影しないように)。
+    /// ナビゲーションバーと先頭の文字の位置が、0.3 秒の間隔で2回続けて同じなら止まったとみなす。
+    /// 10 回比べても止まらなければ false を返す。呼び出し元は、監査・撮影の前に止める。
+    @MainActor func waitForStableLayout(_ app: XCUIApplication) -> Bool {
+        func frames() -> [CGRect] {
+            [app.navigationBars.firstMatch.frame] + (0..<3).map { app.staticTexts.element(boundBy: $0).frame }
+        }
+        var previous = frames()
+        for _ in 0..<10 {
+            _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: 0.3)
+            let current = frames()
+            if current == previous { return true }
+            previous = current
+        }
+        return false
+    }
 }
