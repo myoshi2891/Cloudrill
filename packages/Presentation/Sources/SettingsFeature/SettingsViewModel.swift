@@ -208,9 +208,11 @@ public enum DataDeletionScope: Equatable, Sendable {
             ExportDeletionGuard.endDeletion(exportDirectory)
             isDeleting = false
         }
-        // 全体の削除の後片付けが残っていれば、試験の削除も全体の削除としてやり直す(学習データはすでに全体が消えている)
-        let scope: DataDeletionScope = pendingRefresh == .all ? .all : scope
+        // 学習データの削除は、確定した範囲だけで行う。全体の削除の後片付けが残っていても、試験の削除を全体に広げない
+        // (前回の失敗の後に保存した設定を消さない)。後片付けと画面の作り直しは、残っている全体の分も含めて行う
         let target: ExamID? = scope == .exam ? examID : nil
+        let cleanup: DataDeletionScope = pendingRefresh == .all ? .all : scope
+        let cleanupTarget: ExamID? = cleanup == .exam ? examID : nil
         do {
             // 書き出したファイルは全試験のデータを含むので、試験を指定した削除でも消す。
             // 前に開いたシートが書き出したファイルも、このインスタンスは参照を持たないので、名前の形で探して消す。
@@ -225,12 +227,12 @@ public enum DataDeletionScope: Equatable, Sendable {
             return
         }
         // 学習データは消えたので、この後の後片付けが失敗しても画面は作り直す(FT-08-20)
-        pendingRefresh = scope
+        pendingRefresh = cleanup
         do {
-            try await reports.removeAll(examID: target)
+            try await reports.removeAll(examID: cleanupTarget)
             // 受験の記録を消してから固定を外す(破棄の abandon → unpin と同じ順)。先に外すと、学習データの削除に
             // 失敗したとき、残った提出済みの受験が参照する版を不要な版として消しうる
-            for id in try await releasedExamIDs(scope) { try await pins.unpinAll(for: id) }
+            for id in try await releasedExamIDs(cleanup) { try await pins.unpinAll(for: id) }
         } catch {
             // 削除の失敗として表示し、シートは開いたままにする。もう一度確定すれば、削除(同じ結果になる)と
             // 後片付けをやり直せる。画面の作り直しは、やり直しの成功時か、シートを閉じたとき(`didDismiss`)に行う

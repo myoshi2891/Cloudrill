@@ -323,7 +323,7 @@ import StudyModels
         #expect(h.deleted.calls == ["test-alpha"])
     }
 
-    @Test func partialAllDeletionRetriesAsAll() async throws {
+    @Test func partialAllDeletionRetryKeepsConfirmedScope() async throws {
         // Arrange: 全体の削除で、版の固定の解除だけが失敗した
         let h = harness()
         await h.pins.failUnpinAll(true)
@@ -331,9 +331,10 @@ import StudyModels
         await h.pins.failUnpinAll(false)
         // Act: 試験の削除で再試行する
         await h.model.confirmDelete(.exam)
-        // Assert: 残っている全体の後片付けをやり直し、全体の削除として作り直す(選択中の試験の設定も消えている)
+        // Assert: 学習データの削除は確定した試験の範囲だけで行い、全体には広げない(失敗の後に保存した設定を消さない)。
+        // 残っている全体の後片付けはやり直し、全体の削除として作り直す
         #expect(h.model.error == nil)
-        #expect(await h.data.deletedScopes == [nil, nil])
+        #expect(await h.data.deletedScopes == [nil, "test-alpha"])
         #expect(await h.reports.removedScopes == [nil, nil])
         #expect(await h.pins.unpinnedAll == ["test-alpha", "test-beta"])
         #expect(h.deleted.calls == [nil])
