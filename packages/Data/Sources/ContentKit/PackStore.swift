@@ -123,7 +123,8 @@ public actor PackStore: PackPinning {
     /// 保存先の試験のうち、固定か保持が残っているもの。カタログから外れた試験も含む。
     /// 状態を読めない試験は、固定が残っていないと示せないので含める(1試験の失敗で列挙を止めない。
     /// 回復か失敗の報告は `unpinAll` が行う)。保存先の一覧を得られなければ投げる。
-    /// 試験 ID の形でない名前・シンボリックリンク・ディレクトリでないものは飛ばす。保存先が無ければ空。
+    /// 試験 ID の形でない名前と、シンボリックリンク・ディレクトリでないと確かめられたものは飛ばす。
+    /// 種類を確かめられない項目も、固定が残っていないと示せないので含める(状態を読めない場合とは別に扱う)。保存先が無ければ空。
     public func pinnedExamIDs() throws(ContentError) -> Set<ExamID> {
         let names: [String]
         do {
@@ -135,9 +136,20 @@ public actor PackStore: PackPinning {
         }
         var result: Set<ExamID> = []
         for name in names where name.range(of: Self.examIDPattern, options: .regularExpression) != nil {
-            let values = try? root.appending(path: name).resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
-            guard values?.isSymbolicLink == false, values?.isDirectory == true else { continue }
             let examID = ExamID(rawValue: name)
+            let values: URLResourceValues
+            do {
+                values = try root.appending(path: name).resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+            } catch {
+                // 種類の取得の失敗は飛ばさずに含める(失敗の報告は `unpinAll` が行う)
+                result.insert(examID)
+                continue
+            }
+            guard let isSymbolicLink = values.isSymbolicLink, let isDirectory = values.isDirectory else {
+                result.insert(examID)
+                continue
+            }
+            guard !isSymbolicLink, isDirectory else { continue }
             let state: PackState
             do throws(ContentError) {
                 state = try self.state(for: examID)

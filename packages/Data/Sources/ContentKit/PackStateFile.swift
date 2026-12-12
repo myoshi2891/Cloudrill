@@ -4,7 +4,7 @@ import DomainInterfaces
 struct PackStateFile {
     let url: URL
     let fileManager: FileManager
-    /// ファイルが無ければ初期状態。読み取りか解析に失敗したら投げる(空とは見なさない)。
+    /// ファイルが無いと確かめられたときだけ初期状態。読み取りか解析に失敗したら投げる(空とは見なさない)。
     func read() throws(ContentError) -> PackState {
         guard let data = try contents() else { return PackState() }
         return try decode(data)
@@ -29,9 +29,11 @@ struct PackStateFile {
             try encoder.encode(state).write(to: url, options: .atomic)
         } catch { throw .storage("state write failed: \(error)") }
     }
+    /// 存在の確認を先にせず、直接読む(`fileExists` は権限で調べられないときも false を返し、無いことと区別できない)。
+    /// nil は読み取りが「ファイルが無い」で失敗したときだけ。権限・データ保護などの失敗は投げる。
     private func contents() throws(ContentError) -> Data? {
-        guard fileManager.fileExists(atPath: url.path) else { return nil }
         do { return try Data(contentsOf: url) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
         catch { throw .storage("state read failed: \(error)") }
     }
     private func decode(_ data: Data) throws(ContentError) -> PackState {

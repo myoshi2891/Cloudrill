@@ -261,6 +261,50 @@ struct PackStoreTests {
         #expect(FileManager.default.fileExists(atPath: url.path))
         #expect(try await store.pinnedExamIDs() == ["test-alpha"])
     }
+    @Test func stateThatCannotBeCheckedIsNotTreatedAsMissing() async throws {
+        // Arrange: 固定を持つ試験のディレクトリを、中を調べられない権限にする(存在の確認も読み取りもできない)
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        try await install(store, root: root, version: "1.0.0")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: UUID())
+        let exam = root.appending(path: "test-alpha")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: exam.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exam.path) }
+        // Act / Assert: 無いとは言えないので初期状態を返さず、解除も成功と見なさない
+        await #expect(throws: ContentError.self) { try await store.state(for: "test-alpha") }
+        await #expect(throws: ContentError.self) { try await store.unpinAll(for: "test-alpha") }
+        #expect(try await store.pinnedExamIDs() == ["test-alpha"])
+        // 権限を戻すと、固定はそのまま残り、退避もしていない
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exam.path)
+        #expect(try await store.state(for: "test-alpha").pins.count == 1)
+        #expect(try quarantined(root, exam: "test-alpha").isEmpty)
+    }
+    /// 保存先の一覧に、実在しない試験 ID の形の名前を加える(一覧の後で種類を取得できない項目の再現)
+    private final class PhantomListingFileManager: FileManager, @unchecked Sendable {
+        let phantom: String
+        init(phantom: String) {
+            self.phantom = phantom
+            super.init()
+        }
+        override func contentsOfDirectory(atPath path: String) throws -> [String] {
+            try super.contentsOfDirectory(atPath: path) + [phantom]
+        }
+    }
+    @Test func pinnedExamIDsIncludesEntryWhoseTypeCannotBeChecked() async throws {
+        // Arrange: test-alpha は固定を持つ。linked-exam は test-alpha へのシンボリックリンク、file-exam はファイル
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root, fileManager: PhantomListingFileManager(phantom: "lost-exam"))
+        try await install(store, root: root, version: "1.0.0")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: UUID())
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "linked-exam"), withDestinationURL: root.appending(path: "test-alpha"))
+        try Data().write(to: root.appending(path: "file-exam"))
+        // Act
+        let pinned = try await store.pinnedExamIDs()
+        // Assert: 種類を取得できない項目は飛ばさずに含め、リンクとファイルと確かめられたものは飛ばす
+        #expect(pinned == ["test-alpha", "lost-exam"])
+    }
     @Test func stateWithoutRetainedDecodes() throws {
         let id = UUID()
         let state = try JSONDecoder().decode(PackState.self, from: Data("{\"pins\":{\"\(id.uuidString)\":\"1.0.0\"}}".utf8))
