@@ -180,7 +180,10 @@ private extension AccessibilityAuditUITests {
     static let auditTimedOut = -56
 
     func audit(_ app: XCUIApplication, screen: String, position: String, retry: Bool = true) -> [AuditFinding] {
-        waitForStableLayout(app)
+        guard waitForStableLayout(app) else {
+            XCTFail("\(screen) \(position): 画面が止まらないので、監査しない")
+            return []
+        }
         let bars = BarLayout(app)
         var issues: [AuditFinding] = []
         do {

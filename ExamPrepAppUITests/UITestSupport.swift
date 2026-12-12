@@ -179,7 +179,8 @@ extension XCTestCase {
 
     /// 画面遷移やスクロールのアニメーションが終わるまで待つ(動いている途中の描画を監査・撮影しないように)。
     /// ナビゲーションバーと先頭の文字の位置が、0.3 秒の間隔で2回続けて同じなら止まったとみなす。
-    @MainActor func waitForStableLayout(_ app: XCUIApplication) {
+    /// 10 回比べても止まらなければ false を返す。呼び出し元は、監査・撮影の前に止める。
+    @MainActor func waitForStableLayout(_ app: XCUIApplication) -> Bool {
         func frames() -> [CGRect] {
             [app.navigationBars.firstMatch.frame] + (0..<3).map { app.staticTexts.element(boundBy: $0).frame }
         }
@@ -187,8 +188,9 @@ extension XCTestCase {
         for _ in 0..<10 {
             _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: 0.3)
             let current = frames()
-            if current == previous { return }
+            if current == previous { return true }
             previous = current
         }
+        return false
     }
 }

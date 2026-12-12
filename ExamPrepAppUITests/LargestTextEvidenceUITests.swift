@@ -57,7 +57,10 @@ private extension LargestTextEvidenceUITests {
             XCTFail("\(screen): \(name) が見える位置までスクロールできなかった")
             return
         }
-        waitForStableLayout(app)
+        guard waitForStableLayout(app) else {
+            XCTFail("\(screen): \(name) の画面が止まらないので、撮影しない")
+            return
+        }
         attachScreenshot(app, name: "E2E-06-06 \(screen) \(name)")
     }
 }
