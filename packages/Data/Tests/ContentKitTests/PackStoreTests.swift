@@ -207,6 +207,60 @@ struct PackStoreTests {
         // Act / Assert
         #expect(try await PackStore(root: root).pinnedExamIDs().isEmpty)
     }
+    private func writeCorruptState(_ root: URL, exam: String) throws -> URL {
+        let url = root.appending(path: "\(exam)/state.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{\"pins\":".utf8).write(to: url)
+        return url
+    }
+    private func quarantined(_ root: URL, exam: String) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: root.appending(path: exam).path)
+            .filter { $0.hasPrefix("state.corrupt-") && $0.hasSuffix(".json") }
+    }
+    @Test func pinnedExamIDsIncludesExamWithUnreadableState() async throws {
+        // Arrange: test-alpha は固定を持ち、broken-exam の状態ファイルは解析できない
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        try await install(store, root: root, version: "1.0.0")
+        try await store.pin("1.0.0", for: "test-alpha", attemptID: UUID())
+        _ = try writeCorruptState(root, exam: "broken-exam")
+        // Act
+        let pinned = try await store.pinnedExamIDs()
+        // Assert: 1試験の失敗で列挙を止めず、読めない試験は空と見なさずに含める
+        #expect(pinned == ["test-alpha", "broken-exam"])
+    }
+    @Test func unpinAllQuarantinesCorruptState() async throws {
+        // Arrange: 解析できない状態ファイル。ほかの操作では空と見なさずに失敗する
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        let url = try writeCorruptState(root, exam: "test-alpha")
+        await #expect(throws: ContentError.self) { try await store.state(for: "test-alpha") }
+        // Act: 学習データを削除した後の解除
+        try await store.unpinAll(for: "test-alpha")
+        // Assert: 壊れたファイルは調査用に別名で残り、状態は初期状態から使い直せる
+        let backups = try quarantined(root, exam: "test-alpha")
+        #expect(backups.count == 1)
+        let backup = try #require(backups.first)
+        #expect(try Data(contentsOf: root.appending(path: "test-alpha/\(backup)")) == Data("{\"pins\":".utf8))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(try await store.state(for: "test-alpha") == PackState())
+        #expect(try await store.pinnedExamIDs().isEmpty)
+    }
+    @Test func unpinAllKeepsStateThatCannotBeRead() async throws {
+        // Arrange: 状態ファイルの位置がディレクトリ(解析ではなく読み取りの失敗)
+        let root = PackFixtures.temporary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PackStore(root: root)
+        let url = root.appending(path: "test-alpha/state.json")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        // Act / Assert: 壊れているとは言えないので移さずに失敗を返す
+        await #expect(throws: ContentError.self) { try await store.unpinAll(for: "test-alpha") }
+        #expect(try quarantined(root, exam: "test-alpha").isEmpty)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(try await store.pinnedExamIDs() == ["test-alpha"])
+    }
     @Test func stateWithoutRetainedDecodes() throws {
         let id = UUID()
         let state = try JSONDecoder().decode(PackState.self, from: Data("{\"pins\":{\"\(id.uuidString)\":\"1.0.0\"}}".utf8))

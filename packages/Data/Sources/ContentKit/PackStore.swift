@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import DomainModels
 import DomainInterfaces
 
@@ -16,6 +17,7 @@ public actor PackStore: PackPinning {
         self.retainedLimit = max(0, retainedLimit)
         self.fileManager = fileManager
     }
+    private static let logger = Logger(subsystem: "Cloudrill", category: "content")
     private static let examIDPattern = #"\A[a-z0-9]+(?:-[a-z0-9]+)*\z"#
     private func examPath(_ exam: ExamID, _ suffix: String = "") throws(ContentError) -> URL {
         guard exam.rawValue.range(of: Self.examIDPattern, options: .regularExpression) != nil else {
@@ -102,15 +104,25 @@ public actor PackStore: PackPinning {
         try file.write(state)
     }
     /// 外す固定がなければ書かない(全体の削除では、版を扱ったことのない試験にも呼ばれる)。
+    /// 解析できない状態ファイルは空と見なさず、`state.corrupt-<UUID>.json` へ移して調査用に残す(壊れた状態からの回復)。
+    /// 受験の記録を消した後に呼ぶので、固定は要らない。現在の版と previous の記録も外れ、次の起動で同梱版から選び直す
+    /// (読めないままでは起動時にこの試験を開けない)。読み取り自体の失敗とシンボリックリンクは、移さずに投げる。
     public func unpinAll(for examID: ExamID) throws(ContentError) {
         let file = try stateFile(examID)
-        var state = try file.read()
+        let read = try file.readQuarantiningCorrupt(to: examPath(examID, "state.corrupt-\(UUID().uuidString).json"))
+        var state = read.state
+        if read.quarantined {
+            // 回復したことを残す。パスと解析エラーの本文は含めない
+            Self.logger.error("解析できない版の状態を退避しました: 試験=\(examID.rawValue, privacy: .public)")
+        }
         guard !state.pins.isEmpty || !state.retained.isEmpty else { return }
         state.pins.removeAll()
         state.retained.removeAll()
         try file.write(state)
     }
     /// 保存先の試験のうち、固定か保持が残っているもの。カタログから外れた試験も含む。
+    /// 状態を読めない試験は、固定が残っていないと示せないので含める(1試験の失敗で列挙を止めない。
+    /// 回復か失敗の報告は `unpinAll` が行う)。保存先の一覧を得られなければ投げる。
     /// 試験 ID の形でない名前・シンボリックリンク・ディレクトリでないものは飛ばす。保存先が無ければ空。
     public func pinnedExamIDs() throws(ContentError) -> Set<ExamID> {
         let names: [String]
@@ -126,7 +138,13 @@ public actor PackStore: PackPinning {
             let values = try? root.appending(path: name).resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
             guard values?.isSymbolicLink == false, values?.isDirectory == true else { continue }
             let examID = ExamID(rawValue: name)
-            let state = try state(for: examID)
+            let state: PackState
+            do throws(ContentError) {
+                state = try self.state(for: examID)
+            } catch {
+                result.insert(examID)
+                continue
+            }
             if !state.pins.isEmpty || !state.retained.isEmpty { result.insert(examID) }
         }
         return result
