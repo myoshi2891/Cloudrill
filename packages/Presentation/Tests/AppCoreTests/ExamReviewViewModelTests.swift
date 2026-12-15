@@ -66,6 +66,25 @@ import ExamEngine
         #expect(await h.pins.retained == h.id)
         #expect(h.router.path(for: .exam) == [.examResult(attemptID: h.id)])
     }
+    /// SwiftUI は、確定ボタンの処理より先にダイアログが閉じたことを知らせる(`isPresented` に false を書く)。
+    /// その通知に従って確認を閉じても、確定は失われず、1回だけ提出する。
+    @Test func confirmationSurvivesDialogDismissal() async throws {
+        // Arrange
+        let h = try SessionHarness()
+        await h.model.load(); await h.model.openReview()
+        let review = ExamReviewViewModel(session: h.model)
+        review.submitTapped()
+        let shown = try #require(review.state.confirmation)
+        // Act: ダイアログが閉じた通知が先に届き、確定は後から届く
+        review.cancelSubmit()
+        #expect(review.state.confirmation == nil)
+        await review.confirmSubmit(shown)
+        await review.confirmSubmit(shown)
+        // Assert
+        #expect(await h.attempts.finalizations == 1)
+        #expect(await h.attempts.reason == .user)
+        #expect(h.router.path(for: .exam) == [.examResult(attemptID: h.id)])
+    }
     @Test func disabledAutoCards() async throws {
         let h = try SessionHarness()
         await h.settings.setAutoCards(false)

@@ -70,3 +70,12 @@ jobs:
           -configuration Debug -destination "platform=iOS Simulator,id=$SIMULATOR_ID"
           -derivedDataPath /tmp/cloudrill-build -resultBundlePath /tmp/cloudrill-startup.xcresult
           CODE_SIGNING_ALLOWED=NO test
+      # 失敗の原因を調べられるよう、画面の階層とスクリーンショットを含む結果を残す(fixture だけで、学習者のデータは含まない)
+      - name: Upload UI test results on failure
+        if: failure() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloudrill-startup.xcresult
+          path: /tmp/cloudrill-startup.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
