@@ -52,9 +52,12 @@ public struct ExamReviewViewState: Sendable {
         guard state.canSubmit else { return }
         confirmation = ExamSubmissionConfirmation(unansweredCount: state.unansweredCount, flaggedCount: state.flaggedCount)
     }
+    /// 確認ダイアログを閉じる。キャンセルのほか、確定したときにも、ダイアログが閉じた通知として先に呼ばれる。
     public func cancelSubmit() { confirmation = nil }
-    public func confirmSubmit() async {
-        guard confirmation != nil, state.canSubmit else { return }
+    /// 確認ダイアログで確定したときだけ呼ぶ。ダイアログが閉じた通知(`cancelSubmit`)の方が先に届くので、
+    /// 確定した内容はダイアログから受け取る。省略すると、表示中の確認を使う。
+    public func confirmSubmit(_ confirmed: ExamSubmissionConfirmation? = nil) async {
+        guard (confirmed ?? confirmation) != nil, state.canSubmit else { return }
         confirmation = nil
         await session.confirmSubmit()
     }
