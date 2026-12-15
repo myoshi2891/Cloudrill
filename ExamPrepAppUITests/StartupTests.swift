@@ -199,7 +199,8 @@ import XCTest
         confirm.tap()
         // シートが閉じるのを待つ(閉じる途中では背後のホームのボタンも見えている)
         XCTAssertTrue(app.buttons["settings-close"].waitForNonExistence(timeout: 10))
-        XCTAssertTrue(open.isHittable)
+        // 「完了」が消えても、シートはまだ閉じる動きの途中のことがある。背後のボタンを押せるようになるまで待つ
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 5))
         // 試験のデータ削除では設定(シャッフル)は残る
         open.tap()
         XCTAssertTrue(shuffle.waitForExistence(timeout: 5))
