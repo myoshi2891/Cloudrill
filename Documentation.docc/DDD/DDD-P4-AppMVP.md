@@ -254,6 +254,15 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --packag
 - 検証: 製品の変更前に IT-04-18 だけが固定の検証で失敗することを確認した（Red）。変更後、AppComposition 20件（2回）、Presentation 145件、Data 56件・91件、DomainModels 40件、Domain の行カバレッジ 95.41%、スナップショット6件、Release ビルドが成功した。設定からの削除の UI テスト（`testSettingsShuffleAndDeleteExamDataOffline`）は、作業ツリーで4回中2回失敗した。変更前の HEAD は4回、同じ環境で差分を当てたものは6回、すべて成功した。シートが閉じる途中でタップできるかを確かめる、既存の競合（202行）と判断した（詳細は引き継ぎ）。S18 と P4 は未完了のまま。
 - 引き継ぎは `docs/handoffs/2026-12-08-it04-cross-feature-tests.md`。
 
+### 継続実装: 提出しても結果画面に進まない不具合の修正（2026-12-16）
+
+- PR #22 のマージ後に main の `app-test` が失敗した。提出を確定しても、見直し一覧に残ったまま結果画面に進まない。S08 の `ExamReviewView` が、確認ダイアログの閉じた通知（`isPresented` の `set(false)`）を捨てていたことが原因だった。iOS 26 では、確定の処理（`Task`）が遅れると SwiftUI がダイアログを開き直し、その途中で経路を `[解答, 見直し]` から `[結果]` に置き換えると、見直しを画面から取り除く動きが失われる。経路の値は正しいままなので、ViewModel のテストでは見つからない。
+- 閉じた通知に従って確認の状態を消し、確定する内容は `presenting:` からボタンへ渡すようにした（S16 の削除の確認と同じ書き方。3.2 に規約を加えた）。`ExamReviewViewModel.confirmSubmit` は、確認の内容を省略可能な引数で受け取る。
+- 検証（CI、iOS 26.4）: 修正前は35回中11回止まり、そのすべてでダイアログが開き直していた。修正後は70回中0回。UI テスト一式は、iOS 26.4 で20件が成功し、失敗は0件（参照端末専用の12件は、iOS 27.0 で成功）。iOS 27.0 では開き直しが起きず、参照端末では再現しない。
+- 残っている危険: 「模試を提出する」を押した直後に時間切れになると、修正後でも止まる。押して 150ms 後では20回中20回止まり、6秒後では20回とも進んだ（間の境界は測っていない）。対処は未決（TST E2E-01 の未決事項 2）。詳細は引き継ぎに書いた。
+- あわせて、`StartupTests` の設定の削除のテストで、シートが閉じきるまで待つようにした。`app-test.yml` は、UI テストが失敗したときに結果を成果物として残す。S18 と P4 は未完了のまま。
+- 引き継ぎは `docs/handoffs/2026-12-16-submit-dialog-reopen.md`。
+
 ---
 
 ## 3. 設計
@@ -295,6 +304,7 @@ flowchart TB
 | 非同期 | `async` のメソッドにして、テストでは `await` で完了を待つ。`Task { }` を ViewModel の中で作らない(作るのは View の `.task` だけ) |
 | エラー | 利用者に見せるエラーは `state.alert`(BDD 9 章の文言)にする。ログは `os.Logger` に出す |
 | 文言 | 画面の文言は String Catalog に置く。テストでは文言のキーで比べる |
+| 確認ダイアログ | `isPresented` の `set(false)`（閉じた通知）を捨てず、ViewModel の確認の状態を消す。通知は確定ボタンの処理より先に届くので、確定する内容は `presenting:` からボタンへ渡す。捨てると、確定の処理が遅れたときに SwiftUI がダイアログを開き直し、その間の画面遷移が失われる（iOS 26 で確認。P4-S08・S16） |
 
 ### 3.3 UI テストの起動引数
 
@@ -574,6 +584,7 @@ public enum Route: Hashable, Sendable {
 | `jumpToQuestion` | 一覧の問題 12 をタップ | `closeReview` の後に、問題 12 に移動する |
 | `submitAsksConfirmation` | 未解答がある状態で提出をタップ | 確認ダイアログに「未解答 3 問、見直し 2 問」 |
 | `confirmSubmitScores` | 確認する | `ScoringPolicy.score` → `finalize(reason: .user)` → `retain` の順に呼ばれ、Route が `.examResult` |
+| `confirmationSurvivesDialogDismissal` | ダイアログが閉じた通知の後に、確定が届く（2026-12-16 追加） | 確認の表示は消えるが、確定は失われず、1 回だけ提出して Route が `.examResult` |
 | `autoCardFromMistakes` | 設定 ON、誤答 4 問 | `addCardFromQuestion` が 4 回呼ばれる(FR-CARD-04) |
 | `autoCardDisabled` | 設定 OFF | 呼ばれない |
 | `expiryWhileReviewing` | 見直し中に期限を過ぎる | 自動で提出する(C-10) |

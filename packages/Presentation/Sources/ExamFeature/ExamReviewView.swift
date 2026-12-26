@@ -51,16 +51,17 @@ public struct ExamReviewView: View {
         }
         .navigationTitle(Text("review.title", bundle: .module))
         .sensoryFeedback(.warning, trigger: model.session.state.feedbackCount)
-        // ダイアログ自体の自動dismissで、非同期の確認処理より先に確認状態を消さない。
+        // ダイアログが閉じた通知(set)は捨てない。捨てると、確定の処理が遅れたときに SwiftUI がダイアログを開き直し、
+        // その途中で結果への経路に置き換わって、見直し一覧が画面に残り続ける(iOS 26 で確認)。
+        // 通知は確定ボタンの処理より先に届くので、確定する内容は presenting から渡す。
         .alert(Text("review.confirmTitle", bundle: .module), isPresented: Binding(
-            get: { model.state.confirmation != nil }, set: { _ in })) {
-                Button { Task { await model.confirmSubmit() } } label: { Text("review.confirm", bundle: .module) }
+            get: { model.state.confirmation != nil }, set: { if !$0 { model.cancelSubmit() } }),
+            presenting: state.confirmation) { confirmation in
+                Button { Task { await model.confirmSubmit(confirmation) } } label: { Text("review.confirm", bundle: .module) }
                     .accessibilityIdentifier("review-confirm")
                 Button(role: .cancel) { model.cancelSubmit() } label: { Text("exam.cancel", bundle: .module) }
-        } message: {
-            if let confirmation = state.confirmation {
-                Text(counts(unanswered: confirmation.unansweredCount, flagged: confirmation.flaggedCount))
-            }
+        } message: { confirmation in
+            Text(counts(unanswered: confirmation.unansweredCount, flagged: confirmation.flaggedCount))
         }
         .task { await model.load() }
         .onChange(of: scenePhase) { _, phase in
